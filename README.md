@@ -14,15 +14,22 @@ person their own **private** text or email. Nobody in a group sees anyone else's
 - **History**: a log of who got which message and when. You can finish an incomplete send or reuse a past message.
 - **Backup/restore**: everything is stored only on the phone. Use ⚙️ → Download backup now and then.
 
-## How sending works
-The app can't send texts by itself in the background (phones don't allow that for web apps). On the
-"Sending" screen, tap **Send** next to each person. Your Messages or email app opens with the message ready,
-you tap send, then come back. The app tracks who's done.
+## Android app (recommended)
+The Android app adds what a web page can't do:
+- **Choose people** shows your phone's contacts directly, always up to date, with checkboxes.
+- **Send all automatically** texts each person privately from your own number. Sent texts also show in your Messages app.
+- **Send flyer** opens Messages with the person, the image and the text already filled in.
+- **Share from other apps**: in any app (for example your gratitude list), tap Share → Group Messenger, then pick groups.
 
-## Install on Android
-1. Open the app's web address in **Chrome**.
-2. Tap ⋮ → **Add to Home screen** / **Install app**.
+**Install / update:** on your phone, open the repo's **Releases** page, download `GroupMessenger.apk`, and open it.
+Android will ask you to allow installs from Chrome (or Files) the first time. New versions install over the old one and keep your data.
+Every push to `main` builds a new version automatically (see `.github/workflows/android.yml`).
+
+## Browser version
+`index.html` also works on its own in Chrome. There, contacts come from an exported `.vcf` file, and
+you tap **Send** next to each person, which opens your Messages or email app with the message ready.
 
 ## Files
 - `index.html`: the whole app
-- `manifest.webmanifest`, `sw.js`, `icons/`: home-screen install and offline support
+- `manifest.webmanifest`, `sw.js`, `icons/`: home-screen install and offline support for the browser version
+- `android/`: the Android app, which shows `index.html` and adds contacts, texting and sharing
