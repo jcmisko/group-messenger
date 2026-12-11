@@ -91,6 +91,10 @@
   .pick-row.on .box { background: var(--brand); border-color: var(--brand); }
   .pick-row.on .box::after { content: "✓"; }
   .pick-row .grow { flex: 1; min-width: 0; }
+  .in-strip { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 2px; scrollbar-width: none; }
+  .in-strip .chip { white-space: nowrap; flex: none; }
+  @keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.04); } 100% { transform: scale(1); } }
+  .pick-row.just { animation: pop .25s; }
   .picker { position: fixed; inset: 0; z-index: 25; background: var(--card); display: flex; flex-direction: column; }
   .picker-head { padding: calc(env(safe-area-inset-top) + 12px) 14px 10px; border-bottom: 1px solid var(--line); }
   .picker-list { flex: 1; overflow-y: auto; padding: 0 14px; -webkit-overflow-scrolling: touch; }
@@ -123,7 +127,9 @@ const blank = () => ({ groups: [], people: [], templates: [
 ], history: [], session: null, draft: null });
 let S;
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || "null") || {}); } catch { S = blank(); }
+let tab = "send", openGroup = null, ck = null; // ck = open checklist {gid, q, only, scroll}
 function save() {
+  S.ui = { tab, group: openGroup, ck };
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch (e) { toast("Storage is full. Try removing the flyer or old history."); }
 }
@@ -220,10 +226,9 @@ async function dataUrlToFile(dataUrl, name) {
 }
 
 /* ---------- Navigation ---------- */
-let tab = "send";
 const views = {};
 function go(t) {
-  tab = t;
+  tab = t; save();
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
   views[t]();
   window.scrollTo(0, 0);
@@ -434,7 +439,6 @@ function renderSession() {
 }
 
 /* ---------- GROUPS ---------- */
-let openGroup = null;
 views.groups = function () {
   if (openGroup && groupById(openGroup)) return renderGroup(openGroup);
   openGroup = null;
@@ -462,7 +466,7 @@ function personRow(p) {
   const gs = p.groups.map(groupById).filter(Boolean);
   return `<div class="list-item" data-person="${p.id}" style="cursor:pointer">
     <div class="grow"><div class="title">${esc(p.name)}</div>
-      <div class="sub">${[p.phone, p.email].filter(Boolean).map(esc).join(" · ") || "<i>no contact info</i>"}</div></div>
+      <div class="sub">${[p.phone, p.email, p.note].filter(Boolean).map(esc).join(" · ") || "<i>no contact info</i>"}</div></div>
     <div class="row">${gs.map(g => `<span class="dot" title="${esc(g.name)}" style="background:${g.color}"></span>`).join("")}</div></div>`;
 }
 function bindPersonRows(v, gid) {
@@ -488,7 +492,8 @@ function renderGroup(gid) {
       : `<div class="card empty">No one in this group yet.<br>Tap <b>Choose people</b> and tick everyone you want.</div>`}
     <button class="btn block" id="msgG" ${members.length ? "" : "disabled"}>✉️ Message this group</button>
   `;
-  $("#back").onclick = () => { openGroup = null; views.groups(); };
+  openGroup = gid; save();
+  $("#back").onclick = () => { openGroup = null; save(); views.groups(); };
   $("#editG").onclick = () => editGroup(g);
   $("#addP").onclick = () => editPerson(null, gid);
   $("#pickC").onclick = () => openChecklist(gid);
@@ -529,6 +534,7 @@ function editPerson(p, gid) {
     <label for="pName">Name</label><input id="pName" value="${esc(p.name)}" autocomplete="off" placeholder="First and last name">
     <label for="pPhone">Mobile number</label><input id="pPhone" type="tel" value="${esc(p.phone)}" placeholder="(555) 123-4567">
     <label for="pEmail">Email</label><input id="pEmail" type="email" value="${esc(p.email)}" placeholder="name@example.com">
+    <label for="pNote">Notes</label><input id="pNote" value="${esc(p.note)}" placeholder="e.g. Noho, therapist">
     <label>Groups</label><div class="chips" id="pGroups">${S.groups.map(g => `<button class="chip ${p.groups.includes(g.id) ? "on" : ""}" data-g="${g.id}"><span class="dot" style="background:${g.color}"></span>${esc(g.name)}</button>`).join("") || `<span class="muted">No groups yet</span>`}</div>
     <div class="row" style="margin-top:18px">${isNew ? "" : `<button class="btn danger" id="pDel">Delete</button>`}
       <span class="grow"></span><button class="btn ghost" id="pCancel">Cancel</button><button class="btn" id="pSave">Save</button></div>`,
@@ -541,7 +547,7 @@ function editPerson(p, gid) {
     $("#pCancel", el).onclick = close;
     $("#pSave", el).onclick = () => {
       const name = $("#pName", el).value.trim(); if (!name) return toast("Enter a name.");
-      p.name = name; p.phone = $("#pPhone", el).value.trim(); p.email = $("#pEmail", el).value.trim(); p.groups = [...groups];
+      p.name = name; p.phone = $("#pPhone", el).value.trim(); p.email = $("#pEmail", el).value.trim(); p.note = $("#pNote", el).value.trim(); p.groups = [...groups];
       if (isNew) S.people.push(p);
       save(); close(); views.groups();
     };
@@ -558,7 +564,8 @@ function parseVcf(text) {
     const get = re => { const m = card.match(re); return m ? m[1].trim() : ""; };
     let name = get(/^FN[^:\n]*:(.*)$/im);
     if (!name) { const n = get(/^N(?:;[^:\n]*)?:(.*)$/im).split(";"); name = [n[1], n[0]].filter(Boolean).join(" "); }
-    out.push({ name: name.replace(/\\,/g, ","), phone: get(/^(?:item\d+\.)?TEL[^:\n]*(?:CELL|MOBILE)[^:\n]*:(.*)$/im) || get(/^(?:item\d+\.)?TEL[^:\n]*:(.*)$/im), email: get(/^(?:item\d+\.)?EMAIL[^:\n]*:(.*)$/im) });
+    out.push({ name: name.replace(/\\,/g, ","), phone: get(/^(?:item\d+\.)?TEL[^:\n]*(?:CELL|MOBILE)[^:\n]*:(.*)$/im) || get(/^(?:item\d+\.)?TEL[^:\n]*:(.*)$/im), email: get(/^(?:item\d+\.)?EMAIL[^:\n]*:(.*)$/im),
+      note: [get(/^ORG[^:\n]*:(.*)$/im).replace(/;+$/, "").replace(/;/g, " "), get(/^NOTE[^:\n]*:(.*)$/im)].filter(Boolean).join(" · ").replace(/\\n/g, " ").replace(/\\([,;])/g, "$1") });
   });
   return out;
 }
@@ -574,8 +581,9 @@ function importPeople(list, gid, quiet) {
       if (gid && !existing.groups.includes(gid)) { existing.groups.push(gid); linked++; }
       if (!existing.phone && c.phone) existing.phone = c.phone;
       if (!existing.email && c.email) existing.email = c.email;
+      if (!existing.note && c.note) existing.note = c.note;
     } else {
-      S.people.push({ id: uid(), name: c.name || c.phone || c.email, phone: c.phone || "", email: c.email || "", groups: gid ? [gid] : [] }); added++;
+      S.people.push({ id: uid(), name: c.name || c.phone || c.email, phone: c.phone || "", email: c.email || "", note: c.note || "", groups: gid ? [gid] : [] }); added++;
     }
   });
   save();
@@ -617,63 +625,91 @@ function loadContacts(after) {
   });
 }
 
-function openChecklist(gid) {
-  const g = groupById(gid); if (!g) return;
+function openChecklist(gid, restore) {
+  const g = groupById(gid); if (!g) { ck = null; save(); return; }
   if (!S.people.length) return loadContacts(() => openChecklist(gid));
-  const chosen = new Set(membersOf(gid).map(p => p.id));
+  document.querySelector(".picker")?.remove();
+  ck = Object.assign({ gid, q: "", only: false, scroll: 0 }, restore || {}); save();
+  if (!restore) history.pushState({ ck: 1 }, "");
+  const inGroup = p => p.groups.includes(gid);
   const box = document.createElement("div"); box.className = "picker";
   const people = [...S.people].sort((a, b) => a.name.localeCompare(b.name));
   box.innerHTML = `
     <div class="picker-head">
       <div class="row"><h2 class="grow" style="margin:0"><span class="dot" style="background:${g.color}"></span> ${esc(g.name)}</h2>
         <button class="btn ghost small" id="ckMore">＋ Load contacts</button></div>
-      <input id="ckSearch" type="search" placeholder="🔍 Search name or number" style="margin-top:10px" autocomplete="off">
-      <div class="row" style="margin-top:8px"><span class="muted grow" id="ckCount"></span>
-        <button class="btn ghost small" id="ckOnly">Show ticked only</button></div>
+      <p class="muted" style="margin:6px 0 0">Tap names to add them. Each tap is saved right away.</p>
+      <div class="row" style="margin-top:8px"><b class="grow" id="ckCount"></b>
+        <button class="btn ghost small" id="ckOnly"></button></div>
+      <div class="in-strip" id="ckIn"></div>
+      <input id="ckSearch" type="search" placeholder="🔍 Search name, note or number" style="margin-top:8px" autocomplete="off" value="${esc(ck.q)}">
+      <div class="row hidden" id="ckAllRow" style="margin-top:6px"><span class="muted grow" id="ckShown"></span>
+        <button class="btn small secondary" id="ckAll">Tick all shown</button></div>
     </div>
     <div class="picker-list" id="ckList">${people.map(p => `
-      <div class="pick-row ${chosen.has(p.id) ? "on" : ""}" data-id="${p.id}" data-q="${esc((p.name + " " + p.phone + " " + cleanPhone(p.phone) + " " + p.email).toLowerCase())}">
+      <div class="pick-row ${inGroup(p) ? "on" : ""}" data-id="${p.id}" data-q="${esc((p.name + " " + p.phone + " " + cleanPhone(p.phone) + " " + p.email + " " + (p.note || "")).toLowerCase())}">
         <div class="box"></div>
         <div class="grow"><div class="title" style="font-weight:600">${esc(p.name)}</div>
-          <div class="sub muted" style="font-size:13px">${esc([p.phone, p.email].filter(Boolean).join(" · "))}</div></div>
+          <div class="sub muted" style="font-size:13px">${esc([p.phone, p.email].filter(Boolean).join(" · "))}</div>
+          ${p.note ? `<div class="sub" style="font-size:13px;color:var(--brand)">📝 ${esc(p.note)}</div>` : ""}</div>
       </div>`).join("")}
       <div class="empty hidden" id="ckNone">No matches</div>
     </div>
-    <div class="picker-foot"><button class="btn ghost" id="ckCancel">Cancel</button>
-      <button class="btn grow" id="ckDone">Done</button></div>`;
+    <div class="picker-foot"><button class="btn grow" id="ckDone">Done</button></div>`;
   document.body.appendChild(box);
   const rows = [...box.querySelectorAll(".pick-row")];
-  let onlyTicked = false;
-  const count = () => { $("#ckCount", box).textContent = `${chosen.size} ticked`; $("#ckDone", box).textContent = `Done (${chosen.size} in group)`; };
+  const list = $("#ckList", box);
+  const refresh = () => {
+    const members = membersOf(gid).sort((a, b) => a.name.localeCompare(b.name));
+    $("#ckCount", box).textContent = `✅ ${members.length} in this group`;
+    $("#ckIn", box).innerHTML = members.map(p => `<button class="chip on" data-rm="${p.id}" title="Remove">${esc(p.name)} ✕</button>`).join("");
+    $("#ckOnly", box).textContent = ck.only ? "Show everyone" : "Show ticked only";
+  };
   const filter = () => {
-    const q = $("#ckSearch", box).value.trim().toLowerCase(), qd = q.replace(/\D/g, "");
+    const q = ck.q.trim().toLowerCase(), qd = q.replace(/\D/g, "");
     let shown = 0;
     rows.forEach(r => {
-      const ok = (!q || r.dataset.q.includes(q) || (qd.length > 2 && r.dataset.q.includes(qd))) && (!onlyTicked || chosen.has(r.dataset.id));
+      const p = S.people.find(x => x.id === r.dataset.id);
+      const ok = (!q || r.dataset.q.includes(q) || (qd.length > 2 && r.dataset.q.includes(qd))) && (!ck.only || (p && inGroup(p)));
       r.classList.toggle("hidden", !ok); if (ok) shown++;
     });
     $("#ckNone", box).classList.toggle("hidden", shown > 0);
+    const notIn = rows.filter(r => !r.classList.contains("hidden") && !r.classList.contains("on")).length;
+    $("#ckAllRow", box).classList.toggle("hidden", !q || !notIn);
+    $("#ckShown", box).textContent = `${shown} match "${ck.q.trim()}"`;
+    $("#ckAll", box).textContent = `Tick all ${notIn}`;
   };
-  $("#ckList", box).addEventListener("click", e => {
-    const r = e.target.closest(".pick-row"); if (!r) return;
-    const id = r.dataset.id;
-    chosen.has(id) ? chosen.delete(id) : chosen.add(id);
-    r.classList.toggle("on", chosen.has(id)); count();
-  });
-  $("#ckSearch", box).oninput = filter;
-  $("#ckOnly", box).onclick = e => { onlyTicked = !onlyTicked; e.target.textContent = onlyTicked ? "Show everyone" : "Show ticked only"; filter(); };
-  $("#ckCancel", box).onclick = () => { box.remove(); views.groups(); };
-  $("#ckMore", box).onclick = () => { box.remove(); loadContacts(() => openChecklist(gid)); };
-  $("#ckDone", box).onclick = () => {
-    S.people.forEach(p => {
-      const has = p.groups.includes(gid), want = chosen.has(p.id);
-      if (want && !has) p.groups.push(gid);
-      if (!want && has) p.groups = p.groups.filter(x => x !== gid);
-    });
-    save(); box.remove(); openGroup = gid; views.groups(); toast(`${chosen.size} people in ${g.name}`);
+  const toggle = id => {
+    const p = S.people.find(x => x.id === id); if (!p) return;
+    p.groups = inGroup(p) ? p.groups.filter(x => x !== gid) : [...p.groups, gid];
+    save();
+    const r = rows.find(x => x.dataset.id === id);
+    if (r) { r.classList.toggle("on", inGroup(p)); r.classList.remove("just"); void r.offsetWidth; r.classList.add("just"); }
+    refresh();
   };
-  count();
+  list.addEventListener("click", e => { const r = e.target.closest(".pick-row"); if (r) { toggle(r.dataset.id); filter(); } });
+  $("#ckIn", box).addEventListener("click", e => { const c = e.target.closest("[data-rm]"); if (c) { toggle(c.dataset.rm); filter(); } });
+  $("#ckAll", box).onclick = () => {
+    rows.filter(r => !r.classList.contains("hidden") && !r.classList.contains("on")).forEach(r => toggle(r.dataset.id));
+    filter();
+  };
+  $("#ckSearch", box).oninput = e => { ck.q = e.target.value; save(); filter(); };
+  $("#ckOnly", box).onclick = () => { ck.only = !ck.only; save(); refresh(); filter(); };
+  let t; list.addEventListener("scroll", () => { clearTimeout(t); t = setTimeout(() => { ck.scroll = list.scrollTop; save(); }, 200); });
+  $("#ckMore", box).onclick = () => { closeChecklist(); loadContacts(() => openChecklist(gid)); };
+  $("#ckDone", box).onclick = () => { if (history.state && history.state.ck) history.back(); else closeChecklist(); };
+  refresh(); filter();
+  list.scrollTop = ck.scroll || 0;
 }
+function closeChecklist() {
+  const box = document.querySelector(".picker"); if (!box) return;
+  const gid = ck && ck.gid;
+  box.remove(); ck = null;
+  if (gid && groupById(gid)) { openGroup = gid; tab = "groups"; }
+  save(); go(tab);
+}
+// Android back button closes the checklist instead of leaving the app
+window.addEventListener("popstate", () => { if (document.querySelector(".picker")) closeChecklist(); });
 
 /* ---------- TEMPLATES ---------- */
 views.templates = function () {
@@ -817,7 +853,12 @@ function openSettings() {
 }
 
 /* ---------- Boot ---------- */
-go("send");
+(function restore() {
+  const ui = S.ui || {};
+  if (ui.group && groupById(ui.group)) openGroup = ui.group;
+  go(S.session ? "send" : (ui.tab || "send"));
+  if (ui.ck && groupById(ui.ck.gid)) { history.replaceState({}, ""); history.pushState({ ck: 1 }, ""); openChecklist(ui.ck.gid, ui.ck); }
+})();
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
 </body>
