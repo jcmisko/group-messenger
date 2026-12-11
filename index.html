@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#5b3fa8">
+<title>Group Messenger</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+  :root {
+    --bg: #f6f4fb; --card: #fff; --ink: #1f1b2e; --muted: #6b6680; --line: #e4e0ef;
+    --brand: #5b3fa8; --brand-ink: #fff; --ok: #1f8a4c; --warn: #b4531a; --danger: #c0392b;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14121c; --card: #1f1c2b; --ink: #eeeaf8; --muted: #a29cb8; --line: #322e44; --brand: #8f73e6; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; overflow-x: hidden; background: var(--bg); color: var(--ink);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--brand); color: var(--brand-ink);
+    padding: calc(env(safe-area-inset-top) + 12px) 16px 12px; display: flex; align-items: center; gap: 8px; }
+  header h1 { font-size: 19px; margin: 0; flex: 1; font-weight: 650; }
+  header button { background: transparent; color: inherit; border: 0; font-size: 22px; padding: 4px 8px; }
+  main { padding: 12px 12px calc(env(safe-area-inset-bottom) + 84px); max-width: 640px; margin: 0 auto; }
+  nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 5; display: flex; background: var(--card);
+    border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+  nav button { flex: 1; border: 0; background: none; color: var(--muted); padding: 8px 0 10px; font-size: 12px; }
+  nav button span { display: block; font-size: 22px; line-height: 1.2; }
+  nav button.active { color: var(--brand); font-weight: 650; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  h2 { font-size: 17px; margin: 4px 4px 10px; }
+  h3 { font-size: 15px; margin: 0 0 8px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; font-weight: 600; }
+  input, textarea, select { width: 100%; font: inherit; color: var(--ink); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  textarea { min-height: 120px; resize: vertical; }
+  input:focus, textarea:focus, select:focus { outline: 2px solid var(--brand); outline-offset: -1px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 10px;
+    padding: 11px 16px; font: inherit; font-weight: 600; background: var(--brand); color: var(--brand-ink);
+    text-decoration: none; cursor: pointer; }
+  .btn.secondary { background: transparent; color: var(--brand); border: 1px solid var(--brand); }
+  .btn.ghost { background: transparent; color: var(--muted); padding: 8px 10px; }
+  .btn.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+  .btn.ok { background: var(--ok); }
+  .btn.small { padding: 7px 11px; font-size: 14px; }
+  .btn.block { width: 100%; }
+  .btn:disabled { opacity: .45; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > .grow { flex: 1; min-width: 0; }
+  .wrap { flex-wrap: wrap; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 999px;
+    padding: 7px 13px; font: inherit; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; }
+  .chip.on { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+  .chip.on .dot { box-shadow: 0 0 0 2px #fff; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+  .seg { display: flex; border: 1px solid var(--brand); border-radius: 10px; overflow: hidden; }
+  .seg button { flex: 1; border: 0; background: transparent; color: var(--brand); padding: 9px; font: inherit; font-weight: 600; }
+  .seg button.on { background: var(--brand); color: var(--brand-ink); }
+  .list-item { display: flex; align-items: center; gap: 10px; padding: 11px 2px; border-bottom: 1px solid var(--line); }
+  .list-item:last-child { border-bottom: 0; }
+  .list-item .grow { flex: 1; min-width: 0; }
+  .list-item .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .list-item .sub { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); color: var(--muted); }
+  .tag.ok { color: var(--ok); border-color: var(--ok); }
+  .tag.warn { color: var(--warn); border-color: var(--warn); }
+  .preview { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px dashed var(--line); border-radius: 10px; padding: 10px; font-size: 14px; }
+  .flyer-thumb { max-width: 100%; max-height: 220px; border-radius: 10px; display: block; margin-top: 8px; border: 1px solid var(--line); }
+  .progress { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; margin: 8px 0; }
+  .progress > div { height: 100%; background: var(--ok); transition: width .2s; }
+  .empty { text-align: center; color: var(--muted); padding: 28px 12px; }
+  .vars button { font-size: 13px; padding: 4px 10px; }
+  details summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+  .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { background: var(--card); width: 100%; max-width: 640px; max-height: 92vh; overflow: auto; border-radius: 18px 18px 0 0;
+    padding: 16px 16px calc(env(safe-area-inset-bottom) + 16px); }
+  .sheet h2 { margin: 0 0 8px; }
+  .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 86px); transform: translateX(-50%);
+    background: #222; color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 30; font-size: 14px; max-width: 90vw; text-align: center; }
+  .check { display: flex; align-items: center; gap: 10px; padding: 8px 2px; }
+  .check input { width: 20px; height: 20px; flex: none; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Group Messenger</h1>
+  <button id="settingsBtn" aria-label="Settings & backup">⚙️</button>
+</header>
+<main id="view"></main>
+<nav id="nav">
+  <button data-tab="send"><span>✉️</span>Send</button>
+  <button data-tab="groups"><span>👥</span>Groups</button>
+  <button data-tab="templates"><span>📝</span>Templates</button>
+  <button data-tab="history"><span>🕘</span>History</button>
+</nav>
+
+<script>
+"use strict";
+/* ---------- Storage ---------- */
+const KEY = "gm.v1";
+const COLORS = ["#5b3fa8", "#e0457b", "#f08a24", "#e8c21a", "#2fa36b", "#1f8ac0", "#7a4bd1", "#8a8a8a"];
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const blank = () => ({ groups: [], people: [], templates: [
+  { id: uid(), name: "Meeting reminder", subject: "Reminder: our meeting", body: "Hi {first}, just a reminder about our meeting. Hope to see you there!" },
+  { id: uid(), name: "Check-in", subject: "Checking in", body: "Hi {first}, thinking of you today. How are you doing?" }
+], history: [], session: null, draft: null });
+let S;
+try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || "null") || {}); } catch { S = blank(); }
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); }
+  catch (e) { toast("Storage is full. Try removing the flyer or old history."); }
+}
+
+/* ---------- Helpers ---------- */
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const cleanPhone = p => String(p || "").replace(/[^\d+]/g, "");
+const firstName = n => String(n || "").trim().split(/\s+/)[0] || "";
+const groupById = id => S.groups.find(g => g.id === id);
+const membersOf = gid => S.people.filter(p => p.groups.includes(gid));
+function toast(msg, ms = 2600) {
+  const t = document.createElement("div"); t.className = "toast"; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), ms);
+}
+function sheet(html, onMount) {
+  const bg = document.createElement("div"); bg.className = "sheet-bg";
+  bg.innerHTML = `<div class="sheet">${html}</div>`;
+  bg.addEventListener("click", e => { if (e.target === bg) bg.remove(); });
+  document.body.appendChild(bg);
+  const close = () => bg.remove();
+  onMount && onMount(bg.firstElementChild, close);
+  return close;
+}
+function fmtDate(ts) {
+  return new Date(ts).toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+/* ---------- Message building ---------- */
+function personalize(text, person) {
+  return String(text || "")
+    .replace(/\{first\}/gi, firstName(person.name) || "there")
+    .replace(/\{name\}/gi, person.name || "there");
+}
+function pad(n) { return String(n).padStart(2, "0"); }
+function eventText(ev) {
+  if (!ev || !ev.title) return "";
+  const lines = ["", "📅 " + ev.title];
+  if (ev.date) {
+    const d = new Date(ev.date + "T" + (ev.time || "12:00"));
+    let when = d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+    if (ev.time) when += " at " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    lines.push("🕒 " + when);
+  }
+  if (ev.location) lines.push("📍 " + ev.location);
+  if (ev.notes) lines.push(ev.notes);
+  if (ev.calLink && ev.date) lines.push("Add to calendar: " + calendarLink(ev));
+  return lines.join("\n");
+}
+function calendarLink(ev) {
+  const d = ev.date.replace(/-/g, "");
+  let dates;
+  if (ev.time) {
+    const start = new Date(ev.date + "T" + ev.time);
+    const end = new Date(start.getTime() + (Number(ev.duration) || 60) * 60000);
+    const f = x => `${x.getFullYear()}${pad(x.getMonth() + 1)}${pad(x.getDate())}T${pad(x.getHours())}${pad(x.getMinutes())}00`;
+    dates = f(start) + "/" + f(end);
+  } else {
+    const n = new Date(ev.date + "T12:00"); n.setDate(n.getDate() + 1);
+    dates = d + "/" + `${n.getFullYear()}${pad(n.getMonth() + 1)}${pad(n.getDate())}`;
+  }
+  const q = new URLSearchParams({ action: "TEMPLATE", text: ev.title, dates });
+  if (ev.location) q.set("location", ev.location);
+  if (ev.notes) q.set("details", ev.notes);
+  return "https://calendar.google.com/calendar/render?" + q.toString();
+}
+function fullMessage(d, person) {
+  return (personalize(d.body, person) + eventText(d.event)).trim();
+}
+function sendLink(channel, to, subject, body) {
+  if (channel === "sms") return `sms:${cleanPhone(to)}?body=${encodeURIComponent(body)}`;
+  return `mailto:${encodeURIComponent(to).replace(/%40/g, "@")}?subject=${encodeURIComponent(subject || "")}&body=${encodeURIComponent(body)}`;
+}
+
+/* ---------- Image (flyer) ---------- */
+function shrinkImage(file, max = 1600) {
+  return new Promise((res, rej) => {
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("Could not read image")); };
+    img.src = url;
+  });
+}
+async function dataUrlToFile(dataUrl, name) {
+  const blob = await (await fetch(dataUrl)).blob();
+  return new File([blob], name, { type: blob.type });
+}
+
+/* ---------- Navigation ---------- */
+let tab = "send";
+const views = {};
+function go(t) {
+  tab = t;
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
+  views[t]();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => go(b.dataset.tab));
+$("#settingsBtn").onclick = () => openSettings();
+
+/* ---------- SEND (compose) ---------- */
+function draft() {
+  if (!S.draft) S.draft = { groupIds: [], channel: "sms", subject: "", body: "", event: null, flyer: null };
+  return S.draft;
+}
+function recipientsFor(d) {
+  const seen = new Set(), out = [];
+  S.people.forEach(p => {
+    if (!p.groups.some(g => d.groupIds.includes(g)) || seen.has(p.id)) return;
+    seen.add(p.id); out.push(p);
+  });
+  return out;
+}
+views.send = function () {
+  if (S.session) return renderSession();
+  const d = draft();
+  const v = $("#view");
+  if (!S.groups.length) {
+    v.innerHTML = `<div class="card empty"><p style="font-size:40px;margin:0">👥</p>
+      <p><b>Start by making a group.</b><br>Add people to it, then come back here to message them.</p>
+      <button class="btn" id="toGroups">Create a group</button></div>`;
+    $("#toGroups").onclick = () => go("groups");
+    return;
+  }
+  const recips = recipientsFor(d);
+  const reachable = recips.filter(p => d.channel === "sms" ? cleanPhone(p.phone) : p.email);
+  v.innerHTML = `
+    <div class="card">
+      <h3>1. Who</h3>
+      <div class="chips">${S.groups.map(g => `<button class="chip ${d.groupIds.includes(g.id) ? "on" : ""}" data-g="${g.id}">
+        <span class="dot" style="background:${g.color}"></span>${esc(g.name)} <small>(${membersOf(g.id).length})</small></button>`).join("")}</div>
+      <p class="muted" style="margin:10px 0 0">${recips.length ? `${reachable.length} of ${recips.length} people can be reached by ${d.channel === "sms" ? "text" : "email"}.` : "Tap one or more groups."}
+      ${recips.length && reachable.length < recips.length ? ` <span class="tag warn">${recips.length - reachable.length} missing ${d.channel === "sms" ? "phone" : "email"}</span>` : ""}</p>
+    </div>
+
+    <div class="card">
+      <h3>2. How</h3>
+      <div class="seg"><button data-ch="sms" class="${d.channel === "sms" ? "on" : ""}">💬 Text</button>
+        <button data-ch="email" class="${d.channel === "email" ? "on" : ""}">📧 Email</button></div>
+      <p class="muted" style="margin:8px 0 0">Everyone gets their own private message. Nobody sees anyone else's number or email.</p>
+    </div>
+
+    <div class="card">
+      <div class="row"><h3 class="grow" style="margin:0">3. Message</h3>
+        <button class="btn ghost small" id="useTpl">📝 Use template</button></div>
+      <div id="subjWrap" class="${d.channel === "email" ? "" : "hidden"}">
+        <label for="subj">Email subject</label><input id="subj" value="${esc(d.subject)}" placeholder="Subject">
+      </div>
+      <label for="body">Message</label>
+      <textarea id="body" placeholder="Hi {first}, ...">${esc(d.body)}</textarea>
+      <div class="row wrap vars" style="margin-top:6px">
+        <span class="muted">Insert:</span>
+        <button class="chip" data-ins="{first}">First name</button>
+        <button class="chip" data-ins="{name}">Full name</button>
+        <button class="btn ghost small" id="saveTpl" style="margin-left:auto">Save as template</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <details ${d.event ? "open" : ""} id="evDetails"><summary>📅 Attach an event ${d.event && d.event.title ? `<span class="tag ok">added</span>` : ""}</summary>
+        <label for="evTitle">Event name</label><input id="evTitle" value="${esc(d.event?.title)}" placeholder="e.g. Friday Recovery Meeting">
+        <div class="row"><div class="grow"><label for="evDate">Date</label><input type="date" id="evDate" value="${esc(d.event?.date)}"></div>
+          <div class="grow"><label for="evTime">Time</label><input type="time" id="evTime" value="${esc(d.event?.time)}"></div></div>
+        <div class="row"><div class="grow"><label for="evLoc">Location</label><input id="evLoc" value="${esc(d.event?.location)}" placeholder="Address or Zoom link"></div>
+          <div style="width:110px"><label for="evDur">Length (min)</label><input type="number" id="evDur" min="5" step="5" value="${esc(d.event?.duration || 60)}"></div></div>
+        <label for="evNotes">Extra notes</label><input id="evNotes" value="${esc(d.event?.notes)}" placeholder="e.g. Bring a friend!">
+        <label class="check"><input type="checkbox" id="evCal" ${d.event?.calLink !== false ? "checked" : ""}> Include an "Add to calendar" link</label>
+        ${d.event ? `<button class="btn ghost small" id="evClear">Remove event</button>` : ""}
+      </details>
+    </div>
+
+    <div class="card">
+      <details ${d.flyer ? "open" : ""}><summary>🖼️ Attach a flyer ${d.flyer ? `<span class="tag ok">added</span>` : ""}</summary>
+        <p class="muted">Pick an image (photo or screenshot of your flyer). Your text is sent along with it.</p>
+        <input type="file" id="flyerIn" accept="image/*">
+        ${d.flyer ? `<img class="flyer-thumb" src="${d.flyer}" alt="Flyer preview"><button class="btn ghost small" id="flyerClear">Remove flyer</button>` : ""}
+      </details>
+    </div>
+
+    <div class="card">
+      <h3>Preview</h3>
+      <div class="preview" id="preview"></div>
+      ${d.flyer ? `<p class="muted">+ flyer image attached</p>` : ""}
+    </div>
+
+    <button class="btn block" id="start" ${reachable.length && d.body.trim() ? "" : "disabled"}>
+      Start sending to ${reachable.length} ${reachable.length === 1 ? "person" : "people"} →</button>
+  `;
+  const updatePreview = () => {
+    const sample = reachable[0] || recips[0] || { name: "Alex Smith" };
+    $("#preview").textContent = fullMessage(d, sample) || "Your message will appear here.";
+    $("#start").disabled = !(reachable.length && d.body.trim());
+  };
+  updatePreview();
+  v.querySelectorAll("[data-g]").forEach(b => b.onclick = () => {
+    const id = b.dataset.g; d.groupIds = d.groupIds.includes(id) ? d.groupIds.filter(x => x !== id) : [...d.groupIds, id];
+    save(); views.send();
+  });
+  v.querySelectorAll("[data-ch]").forEach(b => b.onclick = () => { d.channel = b.dataset.ch; save(); views.send(); });
+  $("#subj").oninput = e => { d.subject = e.target.value; save(); };
+  $("#body").oninput = e => { d.body = e.target.value; save(); updatePreview(); };
+  v.querySelectorAll("[data-ins]").forEach(b => b.onclick = () => {
+    const ta = $("#body"), s = ta.selectionStart ?? ta.value.length, en = ta.selectionEnd ?? s;
+    ta.value = ta.value.slice(0, s) + b.dataset.ins + ta.value.slice(en);
+    ta.focus(); ta.selectionStart = ta.selectionEnd = s + b.dataset.ins.length;
+    d.body = ta.value; save(); updatePreview();
+  });
+  const evFields = ["evTitle", "evDate", "evTime", "evLoc", "evDur", "evNotes", "evCal"];
+  const readEvent = () => {
+    const ev = { title: $("#evTitle").value.trim(), date: $("#evDate").value, time: $("#evTime").value,
+      location: $("#evLoc").value.trim(), duration: $("#evDur").value, notes: $("#evNotes").value.trim(), calLink: $("#evCal").checked };
+    d.event = (ev.title || ev.date || ev.location || ev.notes) ? ev : null;
+    save(); updatePreview();
+  };
+  evFields.forEach(id => $("#" + id).addEventListener(id === "evCal" ? "change" : "input", readEvent));
+  if ($("#evClear")) $("#evClear").onclick = () => { d.event = null; save(); views.send(); };
+  $("#flyerIn").onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { d.flyer = await shrinkImage(f); save(); views.send(); } catch (err) { toast(err.message); }
+  };
+  if ($("#flyerClear")) $("#flyerClear").onclick = () => { d.flyer = null; save(); views.send(); };
+  $("#useTpl").onclick = () => pickTemplate(t => { d.body = t.body; if (t.subject) d.subject = t.subject; save(); views.send(); });
+  $("#saveTpl").onclick = () => {
+    if (!d.body.trim()) return toast("Write a message first.");
+    editTemplate({ name: "", subject: d.subject, body: d.body }, () => toast("Template saved"));
+  };
+  $("#start").onclick = () => startSession(d, reachable);
+};
+
+function startSession(d, people) {
+  const entry = {
+    id: uid(), ts: Date.now(), channel: d.channel, groupIds: [...d.groupIds],
+    groupNames: d.groupIds.map(id => groupById(id)?.name).filter(Boolean),
+    subject: d.subject, body: d.body, event: d.event ? { ...d.event } : null, hasFlyer: !!d.flyer,
+    recipients: people.map(p => ({ id: p.id, name: p.name, to: d.channel === "sms" ? p.phone : p.email, sent: false }))
+  };
+  S.history.unshift(entry);
+  S.session = { historyId: entry.id, flyer: d.flyer };
+  save(); renderSession();
+}
+
+function renderSession() {
+  const entry = S.history.find(h => h.id === S.session.historyId);
+  if (!entry) { S.session = null; save(); return views.send(); }
+  const flyer = S.session.flyer;
+  const done = entry.recipients.filter(r => r.sent).length, total = entry.recipients.length;
+  const canShareFiles = !!(navigator.canShare && navigator.share);
+  const v = $("#view");
+  v.innerHTML = `
+    <div class="card">
+      <div class="row"><h3 class="grow" style="margin:0">Sending ${entry.channel === "sms" ? "texts" : "emails"}: ${esc(entry.groupNames.join(", "))}</h3></div>
+      <div class="progress"><div style="width:${total ? done / total * 100 : 0}%"></div></div>
+      <p class="muted" style="margin:0">${done} of ${total} sent. Tap <b>${flyer ? "Send flyer" : "Send"}</b> for each person, hit send in your ${entry.channel === "sms" ? "Messages" : "email"} app, then come back here.</p>
+      ${flyer ? `<p class="muted">${canShareFiles
+        ? `<b>With a flyer:</b> their ${entry.channel === "sms" ? "number" : "email"} is copied for you. Choose your ${entry.channel === "sms" ? "Messages" : "email"} app, then paste it into the "To" field.`
+        : `Your browser can't attach images directly. Use "Text only", or open this app in Chrome.`}</p>` : ""}
+    </div>
+    <div class="card" style="padding:4px 12px">
+      ${entry.recipients.map((r, i) => `<div class="list-item">
+        <div class="grow"><div class="title">${r.sent ? "✅ " : ""}${esc(r.name)}</div><div class="sub">${esc(r.to)}</div></div>
+        ${flyer && canShareFiles ? `<button class="btn small ${r.sent ? "secondary" : ""}" data-share="${i}">${r.sent ? "Again" : "Send flyer"}</button>
+          <button class="btn ghost small" data-send="${i}" title="Send without image">Text only</button>`
+        : `<button class="btn small ${r.sent ? "secondary" : ""}" data-send="${i}">${r.sent ? "Again" : "Send"}</button>`}
+        ${r.sent ? `<button class="btn ghost small" data-undo="${i}" title="Mark as not sent">↺</button>` : `<button class="btn ghost small" data-mark="${i}" title="Mark as sent">✓</button>`}
+      </div>`).join("")}
+    </div>
+    <div class="row"><button class="btn ${done === total ? "ok" : "secondary"} grow" id="finish">${done === total ? "All done 🎉" : "Finish"}</button>
+      <button class="btn ghost" id="cancel">Cancel</button></div>
+  `;
+  const mark = (i, val) => { entry.recipients[i].sent = val; save(); renderSession(); };
+  v.querySelectorAll("[data-send]").forEach(b => b.onclick = () => {
+    const r = entry.recipients[+b.dataset.send];
+    const body = fullMessage(entry, r);
+    mark(+b.dataset.send, true);
+    location.href = sendLink(entry.channel, r.to, personalize(entry.subject, r), body);
+  });
+  v.querySelectorAll("[data-share]").forEach(b => b.onclick = async () => {
+    const i = +b.dataset.share, r = entry.recipients[i];
+    const body = fullMessage(entry, r);
+    try {
+      try { await navigator.clipboard.writeText(entry.channel === "sms" ? cleanPhone(r.to) : r.to); toast(`Copied ${r.to}. Paste it into "To"`, 4000); } catch {}
+      const file = await dataUrlToFile(flyer, "flyer.jpg");
+      const data = { files: [file], text: body, title: personalize(entry.subject, r) || entry.event?.title || "Flyer" };
+      if (!navigator.canShare(data)) { toast("This phone can't share images from here. Use Text only."); return; }
+      await navigator.share(data);
+      mark(i, true);
+    } catch (e) { if (e.name !== "AbortError") toast("Could not open share: " + e.message); }
+  });
+  v.querySelectorAll("[data-mark]").forEach(b => b.onclick = () => mark(+b.dataset.mark, true));
+  v.querySelectorAll("[data-undo]").forEach(b => b.onclick = () => mark(+b.dataset.undo, false));
+  $("#finish").onclick = () => {
+    S.session = null;
+    if (done === total) S.draft = null;
+    save(); toast(`Saved to history: ${done} of ${total} sent`); go("history");
+  };
+  $("#cancel").onclick = () => {
+    if (!confirm("Stop sending? Messages already sent stay in history.")) return;
+    if (!done) S.history = S.history.filter(h => h.id !== entry.id);
+    S.session = null; save(); views.send();
+  };
+}
+
+/* ---------- GROUPS ---------- */
+let openGroup = null;
+views.groups = function () {
+  if (openGroup && groupById(openGroup)) return renderGroup(openGroup);
+  openGroup = null;
+  const v = $("#view");
+  v.innerHTML = `
+    <div class="row" style="margin:4px 4px 10px"><h2 class="grow" style="margin:0">Groups</h2>
+      <button class="btn small" id="newGroup">＋ New group</button></div>
+    ${S.groups.length ? `<div class="card" style="padding:4px 12px">${S.groups.map(g => `
+      <div class="list-item" data-open="${g.id}" style="cursor:pointer">
+        <span class="dot" style="background:${g.color};width:14px;height:14px"></span>
+        <div class="grow"><div class="title">${esc(g.name)}</div><div class="sub">${membersOf(g.id).length} people</div></div>
+        <span class="muted">›</span></div>`).join("")}</div>`
+      : `<div class="card empty">No groups yet. Make one like "Tuesday Group", "Volunteers" or "Family".</div>`}
+    <div class="row" style="margin:16px 4px 10px"><h2 class="grow" style="margin:0">Everyone (${S.people.length})</h2>
+      <button class="btn ghost small" id="addAll">＋ Person</button></div>
+    ${S.people.length ? `<div class="card" style="padding:4px 12px">${[...S.people].sort((a, b) => a.name.localeCompare(b.name)).map(personRow).join("")}</div>` : ""}
+  `;
+  $("#newGroup").onclick = () => editGroup(null);
+  $("#addAll").onclick = () => editPerson(null, null);
+  v.querySelectorAll("[data-open]").forEach(el => el.onclick = () => { openGroup = el.dataset.open; renderGroup(openGroup); });
+  bindPersonRows(v);
+};
+function personRow(p) {
+  const gs = p.groups.map(groupById).filter(Boolean);
+  return `<div class="list-item" data-person="${p.id}" style="cursor:pointer">
+    <div class="grow"><div class="title">${esc(p.name)}</div>
+      <div class="sub">${[p.phone, p.email].filter(Boolean).map(esc).join(" · ") || "<i>no contact info</i>"}</div></div>
+    <div class="row">${gs.map(g => `<span class="dot" title="${esc(g.name)}" style="background:${g.color}"></span>`).join("")}</div></div>`;
+}
+function bindPersonRows(v, gid) {
+  v.querySelectorAll("[data-person]").forEach(el => el.onclick = () => editPerson(S.people.find(p => p.id === el.dataset.person), gid));
+}
+function renderGroup(gid) {
+  const g = groupById(gid), members = membersOf(gid).sort((a, b) => a.name.localeCompare(b.name));
+  const others = S.people.filter(p => !p.groups.includes(gid));
+  const v = $("#view");
+  v.innerHTML = `
+    <button class="btn ghost small" id="back">‹ All groups</button>
+    <div class="card">
+      <div class="row"><span class="dot" style="background:${g.color};width:16px;height:16px"></span>
+        <h3 class="grow" style="margin:0;font-size:18px">${esc(g.name)}</h3>
+        <button class="btn ghost small" id="editG">Edit</button></div>
+      <p class="muted" style="margin:6px 0 12px">${members.length} people</p>
+      <div class="row wrap">
+        <button class="btn small" id="addP">＋ Add person</button>
+        ${"contacts" in navigator && "ContactsManager" in window ? `<button class="btn small secondary" id="pickC">📇 From contacts</button>` : ""}
+        ${others.length ? `<button class="btn small secondary" id="addExisting">Add existing</button>` : ""}
+        <button class="btn small ghost" id="importV">Import .vcf</button>
+        <input type="file" id="vcfIn" accept=".vcf,text/vcard,text/x-vcard" class="hidden">
+      </div>
+    </div>
+    ${members.length ? `<div class="card" style="padding:4px 12px">${members.map(personRow).join("")}</div>` : `<div class="card empty">No one in this group yet.</div>`}
+    <button class="btn block" id="msgG" ${members.length ? "" : "disabled"}>✉️ Message this group</button>
+  `;
+  $("#back").onclick = () => { openGroup = null; views.groups(); };
+  $("#editG").onclick = () => editGroup(g);
+  $("#addP").onclick = () => editPerson(null, gid);
+  if ($("#pickC")) $("#pickC").onclick = () => pickContacts(gid);
+  if ($("#addExisting")) $("#addExisting").onclick = () => addExisting(gid, others);
+  $("#importV").onclick = () => $("#vcfIn").click();
+  $("#vcfIn").onchange = async e => { const f = e.target.files[0]; if (f) importPeople(parseVcf(await f.text()), gid); };
+  $("#msgG").onclick = () => { const d = draft(); d.groupIds = [gid]; save(); go("send"); };
+  bindPersonRows(v, gid);
+}
+function editGroup(g) {
+  const isNew = !g; g = g || { id: uid(), name: "", color: COLORS[S.groups.length % COLORS.length] };
+  sheet(`<h2>${isNew ? "New group" : "Edit group"}</h2>
+    <label for="gName">Group name</label><input id="gName" value="${esc(g.name)}" placeholder="e.g. Tuesday Group">
+    <label>Color</label><div class="chips" id="gColors">${COLORS.map(c => `<button class="chip ${c === g.color ? "on" : ""}" data-c="${c}"><span class="dot" style="background:${c}"></span></button>`).join("")}</div>
+    <div class="row" style="margin-top:18px">${isNew ? "" : `<button class="btn danger" id="gDel">Delete</button>`}
+      <span class="grow"></span><button class="btn ghost" id="gCancel">Cancel</button><button class="btn" id="gSave">Save</button></div>`,
+  (el, close) => {
+    let color = g.color;
+    el.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { color = b.dataset.c; el.querySelectorAll("[data-c]").forEach(x => x.classList.toggle("on", x === b)); });
+    $("#gName", el).focus();
+    $("#gCancel", el).onclick = close;
+    $("#gSave", el).onclick = () => {
+      const name = $("#gName", el).value.trim(); if (!name) return toast("Give the group a name.");
+      g.name = name; g.color = color; if (isNew) S.groups.push(g);
+      save(); close(); openGroup = g.id; views.groups();
+    };
+    if ($("#gDel", el)) $("#gDel", el).onclick = () => {
+      if (!confirm(`Delete "${g.name}"? People stay in your list; they're just removed from this group.`)) return;
+      S.groups = S.groups.filter(x => x.id !== g.id);
+      S.people.forEach(p => p.groups = p.groups.filter(x => x !== g.id));
+      if (S.draft) S.draft.groupIds = S.draft.groupIds.filter(x => x !== g.id);
+      save(); close(); openGroup = null; views.groups();
+    };
+  });
+}
+function editPerson(p, gid) {
+  const isNew = !p;
+  p = p || { id: uid(), name: "", phone: "", email: "", groups: gid ? [gid] : [] };
+  sheet(`<h2>${isNew ? "Add person" : "Edit person"}</h2>
+    <label for="pName">Name</label><input id="pName" value="${esc(p.name)}" autocomplete="off" placeholder="First and last name">
+    <label for="pPhone">Mobile number</label><input id="pPhone" type="tel" value="${esc(p.phone)}" placeholder="(555) 123-4567">
+    <label for="pEmail">Email</label><input id="pEmail" type="email" value="${esc(p.email)}" placeholder="name@example.com">
+    <label>Groups</label><div class="chips" id="pGroups">${S.groups.map(g => `<button class="chip ${p.groups.includes(g.id) ? "on" : ""}" data-g="${g.id}"><span class="dot" style="background:${g.color}"></span>${esc(g.name)}</button>`).join("") || `<span class="muted">No groups yet</span>`}</div>
+    <div class="row" style="margin-top:18px">${isNew ? "" : `<button class="btn danger" id="pDel">Delete</button>`}
+      <span class="grow"></span><button class="btn ghost" id="pCancel">Cancel</button><button class="btn" id="pSave">Save</button></div>`,
+  (el, close) => {
+    const groups = new Set(p.groups);
+    el.querySelectorAll("[data-g]").forEach(b => b.onclick = () => {
+      groups.has(b.dataset.g) ? groups.delete(b.dataset.g) : groups.add(b.dataset.g); b.classList.toggle("on");
+    });
+    if (isNew) $("#pName", el).focus();
+    $("#pCancel", el).onclick = close;
+    $("#pSave", el).onclick = () => {
+      const name = $("#pName", el).value.trim(); if (!name) return toast("Enter a name.");
+      p.name = name; p.phone = $("#pPhone", el).value.trim(); p.email = $("#pEmail", el).value.trim(); p.groups = [...groups];
+      if (isNew) S.people.push(p);
+      save(); close(); views.groups();
+    };
+    if ($("#pDel", el)) $("#pDel", el).onclick = () => {
+      if (!confirm(`Delete ${p.name} from all groups?`)) return;
+      S.people = S.people.filter(x => x.id !== p.id); save(); close(); views.groups();
+    };
+  });
+}
+function addExisting(gid, others) {
+  sheet(`<h2>Add to ${esc(groupById(gid).name)}</h2>
+    <div>${others.sort((a, b) => a.name.localeCompare(b.name)).map(p => `<label class="check" style="color:var(--ink);font-weight:500"><input type="checkbox" value="${p.id}"> ${esc(p.name)}</label>`).join("")}</div>
+    <div class="row" style="margin-top:14px"><span class="grow"></span><button class="btn ghost" id="xCancel">Cancel</button><button class="btn" id="xAdd">Add</button></div>`,
+  (el, close) => {
+    $("#xCancel", el).onclick = close;
+    $("#xAdd", el).onclick = () => {
+      el.querySelectorAll("input:checked").forEach(c => S.people.find(p => p.id === c.value).groups.push(gid));
+      save(); close(); views.groups();
+    };
+  });
+}
+async function pickContacts(gid) {
+  try {
+    const picked = await navigator.contacts.select(["name", "tel", "email"], { multiple: true });
+    importPeople(picked.map(c => ({ name: (c.name && c.name[0]) || "", phone: (c.tel && c.tel[0]) || "", email: (c.email && c.email[0]) || "" })), gid);
+  } catch (e) { if (e.name !== "AbortError") toast("Couldn't open contacts: " + e.message); }
+}
+function parseVcf(text) {
+  const out = [];
+  text.replace(/\r\n[ \t]/g, "").split(/BEGIN:VCARD/i).slice(1).forEach(card => {
+    const get = re => { const m = card.match(re); return m ? m[1].trim() : ""; };
+    let name = get(/^FN[^:\n]*:(.*)$/im);
+    if (!name) { const n = get(/^N(?:;[^:\n]*)?:(.*)$/im).split(";"); name = [n[1], n[0]].filter(Boolean).join(" "); }
+    out.push({ name: name.replace(/\\,/g, ","), phone: get(/^(?:item\d+\.)?TEL[^:\n]*:(.*)$/im), email: get(/^(?:item\d+\.)?EMAIL[^:\n]*:(.*)$/im) });
+  });
+  return out;
+}
+function importPeople(list, gid) {
+  let added = 0, linked = 0;
+  list.forEach(c => {
+    if (!c.name && !c.phone && !c.email) return;
+    const ph = cleanPhone(c.phone).replace(/^\+?1(?=\d{10}$)/, "");
+    const existing = S.people.find(p =>
+      (ph && cleanPhone(p.phone).replace(/^\+?1(?=\d{10}$)/, "") === ph) ||
+      (c.email && p.email && p.email.toLowerCase() === c.email.toLowerCase()));
+    if (existing) {
+      if (!existing.groups.includes(gid)) { existing.groups.push(gid); linked++; }
+      if (!existing.phone && c.phone) existing.phone = c.phone;
+      if (!existing.email && c.email) existing.email = c.email;
+    } else {
+      S.people.push({ id: uid(), name: c.name || c.phone || c.email, phone: c.phone || "", email: c.email || "", groups: [gid] }); added++;
+    }
+  });
+  save(); views.groups();
+  toast(`Added ${added} new${linked ? `, ${linked} already in your list` : ""}`);
+}
+
+/* ---------- TEMPLATES ---------- */
+views.templates = function () {
+  const v = $("#view");
+  v.innerHTML = `
+    <div class="row" style="margin:4px 4px 10px"><h2 class="grow" style="margin:0">Templates</h2>
+      <button class="btn small" id="newT">＋ New</button></div>
+    <p class="muted" style="margin:0 4px 10px">Use <b>{first}</b> or <b>{name}</b> and each person's name is filled in for them.</p>
+    ${S.templates.length ? `<div class="card" style="padding:4px 12px">${S.templates.map(t => `
+      <div class="list-item" data-t="${t.id}" style="cursor:pointer"><div class="grow"><div class="title">${esc(t.name)}</div>
+      <div class="sub">${esc(t.body)}</div></div>
+      <button class="btn small secondary" data-use="${t.id}">Use</button></div>`).join("")}</div>`
+      : `<div class="card empty">No templates yet.</div>`}
+  `;
+  $("#newT").onclick = () => editTemplate(null);
+  v.querySelectorAll("[data-t]").forEach(el => el.onclick = e => {
+    if (e.target.dataset.use) return;
+    editTemplate(S.templates.find(t => t.id === el.dataset.t));
+  });
+  v.querySelectorAll("[data-use]").forEach(b => b.onclick = () => {
+    const t = S.templates.find(x => x.id === b.dataset.use), d = draft();
+    d.body = t.body; if (t.subject) d.subject = t.subject; save(); go("send");
+  });
+};
+function editTemplate(t, after) {
+  const isNew = !t || !t.id;
+  t = Object.assign({ id: uid(), name: "", subject: "", body: "" }, t || {});
+  sheet(`<h2>${isNew ? "New template" : "Edit template"}</h2>
+    <label for="tName">Template name</label><input id="tName" value="${esc(t.name)}" placeholder="e.g. Weekly reminder">
+    <label for="tSubj">Email subject (optional)</label><input id="tSubj" value="${esc(t.subject)}">
+    <label for="tBody">Message</label><textarea id="tBody">${esc(t.body)}</textarea>
+    <div class="row" style="margin-top:18px">${isNew ? "" : `<button class="btn danger" id="tDel">Delete</button>`}
+      <span class="grow"></span><button class="btn ghost" id="tCancel">Cancel</button><button class="btn" id="tSave">Save</button></div>`,
+  (el, close) => {
+    $("#tName", el).focus();
+    $("#tCancel", el).onclick = close;
+    $("#tSave", el).onclick = () => {
+      const name = $("#tName", el).value.trim(), body = $("#tBody", el).value;
+      if (!name || !body.trim()) return toast("Add a name and message.");
+      Object.assign(t, { name, subject: $("#tSubj", el).value, body });
+      if (isNew) S.templates.push(t);
+      save(); close(); after ? after() : views.templates();
+    };
+    if ($("#tDel", el)) $("#tDel", el).onclick = () => {
+      if (!confirm(`Delete template "${t.name}"?`)) return;
+      S.templates = S.templates.filter(x => x.id !== t.id); save(); close(); views.templates();
+    };
+  });
+}
+function pickTemplate(cb) {
+  if (!S.templates.length) return toast("No templates yet. Write a message and tap Save as template.");
+  sheet(`<h2>Choose a template</h2>${S.templates.map(t => `<div class="list-item" data-t="${t.id}" style="cursor:pointer">
+    <div class="grow"><div class="title">${esc(t.name)}</div><div class="sub">${esc(t.body)}</div></div></div>`).join("")}`,
+  (el, close) => el.querySelectorAll("[data-t]").forEach(x => x.onclick = () => { cb(S.templates.find(t => t.id === x.dataset.t)); close(); }));
+}
+
+/* ---------- HISTORY ---------- */
+views.history = function () {
+  const v = $("#view");
+  v.innerHTML = `<h2>History</h2>${S.history.length ? `<div class="card" style="padding:4px 12px">${S.history.map(h => {
+    const sent = h.recipients.filter(r => r.sent).length;
+    return `<div class="list-item" data-h="${h.id}" style="cursor:pointer">
+      <div style="font-size:22px">${h.channel === "sms" ? "💬" : "📧"}</div>
+      <div class="grow"><div class="title">${esc(h.groupNames.join(", ") || "Group")}</div>
+        <div class="sub">${fmtDate(h.ts)} · ${esc(h.body)}</div></div>
+      <span class="tag ${sent === h.recipients.length ? "ok" : "warn"}">${sent}/${h.recipients.length}</span></div>`;
+  }).join("")}</div>` : `<div class="card empty">Messages you send will be logged here.</div>`}`;
+  v.querySelectorAll("[data-h]").forEach(el => el.onclick = () => showHistory(S.history.find(h => h.id === el.dataset.h)));
+};
+function showHistory(h) {
+  const sample = h.recipients[0] || { name: "{name}" };
+  const unsent = h.recipients.filter(r => !r.sent);
+  sheet(`<h2>${h.channel === "sms" ? "💬 Text" : "📧 Email"} to ${esc(h.groupNames.join(", "))}</h2>
+    <p class="muted">${fmtDate(h.ts)}${h.hasFlyer ? " · with flyer" : ""}</p>
+    ${h.subject ? `<p><b>Subject:</b> ${esc(h.subject)}</p>` : ""}
+    <div class="preview">${esc(fullMessage(h, sample))}</div>
+    <h3 style="margin-top:14px">Recipients</h3>
+    ${h.recipients.map(r => `<div class="list-item"><div class="grow"><div class="title">${esc(r.name)}</div><div class="sub">${esc(r.to)}</div></div>
+      <span class="tag ${r.sent ? "ok" : "warn"}">${r.sent ? "sent" : "not sent"}</span></div>`).join("")}
+    <div class="row wrap" style="margin-top:16px">
+      <button class="btn danger small" id="hDel">Delete</button><span class="grow"></span>
+      ${unsent.length && !S.session ? `<button class="btn secondary small" id="hResume">Finish sending (${unsent.length})</button>` : ""}
+      <button class="btn small" id="hReuse">Reuse message</button></div>`,
+  (el, close) => {
+    $("#hReuse", el).onclick = () => {
+      S.draft = { groupIds: h.groupIds.filter(groupById), channel: h.channel, subject: h.subject, body: h.body, event: h.event, flyer: null };
+      save(); close(); go("send");
+      if (h.hasFlyer) toast("Re-attach the flyer image if you want it included.");
+    };
+    if ($("#hResume", el)) $("#hResume", el).onclick = () => {
+      S.session = { historyId: h.id, flyer: null }; save(); close(); go("send");
+      if (h.hasFlyer) toast("Flyer isn't kept in history, so these will go as text only.");
+    };
+    $("#hDel", el).onclick = () => {
+      if (!confirm("Delete this history entry?")) return;
+      S.history = S.history.filter(x => x.id !== h.id); save(); close(); views.history();
+    };
+  });
+}
+
+/* ---------- SETTINGS / BACKUP ---------- */
+function openSettings() {
+  sheet(`<h2>Settings & backup</h2>
+    <p class="muted">Your groups, contacts and history are stored <b>only on this phone</b>, in this app. Nothing is uploaded anywhere.
+    Make a backup now and then, especially before clearing your browser data or switching phones.</p>
+    <div class="row wrap" style="gap:10px">
+      <button class="btn" id="bExport">⬇️ Download backup</button>
+      <button class="btn secondary" id="bImport">⬆️ Restore backup</button>
+      <input type="file" id="bFile" accept="application/json,.json" class="hidden">
+    </div>
+    <h3 style="margin-top:20px">Install on your home screen</h3>
+    <p class="muted">In Chrome, tap the ⋮ menu → <b>Add to Home screen</b> (or <b>Install app</b>). It will then open like a normal app.</p>
+    <h3 style="margin-top:20px">Danger zone</h3>
+    <button class="btn danger small" id="bWipe">Erase everything</button>
+    <div class="row" style="margin-top:18px"><span class="grow"></span><button class="btn ghost" id="bClose">Close</button></div>`,
+  (el, close) => {
+    $("#bClose", el).onclick = close;
+    $("#bExport", el).onclick = () => {
+      const data = { ...S, session: null, draft: null, exportedAt: new Date().toISOString(), app: "group-messenger" };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+      a.download = `group-messenger-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    };
+    $("#bImport", el).onclick = () => $("#bFile", el).click();
+    $("#bFile", el).onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try {
+        const data = JSON.parse(await f.text());
+        if (!Array.isArray(data.groups) || !Array.isArray(data.people)) throw new Error("Not a backup file");
+        if (!confirm(`Restore ${data.groups.length} groups and ${data.people.length} people? This replaces what's on this phone now.`)) return;
+        S = Object.assign(blank(), data, { session: null, draft: null }); save(); close(); go("groups"); toast("Backup restored");
+      } catch (err) { toast("Couldn't restore: " + err.message); }
+    };
+    $("#bWipe", el).onclick = () => {
+      if (!confirm("Erase ALL groups, people, templates and history from this phone?")) return;
+      if (!confirm("Are you sure? This can't be undone without a backup.")) return;
+      S = blank(); save(); close(); go("send");
+    };
+  });
+}
+
+/* ---------- Boot ---------- */
+go("send");
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
