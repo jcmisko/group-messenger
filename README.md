@@ -5,7 +5,7 @@ person their own **private** text or email. Nobody in a group sees anyone else's
 
 ## Features
 - **Groups**: create color-coded groups. One person can be in several groups.
-- **People from your contacts**: tap **Add from my contacts**, check off people in your phone's contact list, and tap Done. Names, numbers and emails come in automatically (Chrome on Android). Typing someone in or importing a `.vcf` file are backups.
+- **People from your contacts**: load your phone's contacts once (export them as a `.vcf` file from the Contacts app, then open it in the app). After that, **Choose people** shows a searchable checklist, so you tick as many as you like and tap Done. Ticks stay when you search.
 - **Text or email**: choose a channel for each send. Each person gets their own message.
 - **Personalization**: `{first}` and `{name}` are replaced with each person's name.
 - **Templates**: save and reuse common messages.

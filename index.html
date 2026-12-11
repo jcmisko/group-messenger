@@ -85,6 +85,17 @@
   .check { display: flex; align-items: center; gap: 10px; padding: 8px 2px; }
   .check input { width: 20px; height: 20px; flex: none; }
   .hidden { display: none !important; }
+  .pick-row { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line); cursor: pointer; user-select: none; }
+  .pick-row .box { width: 26px; height: 26px; border-radius: 7px; border: 2px solid var(--muted); flex: none; display: grid; place-items: center; color: #fff; font-weight: 800; }
+  .pick-row.on { background: color-mix(in srgb, var(--brand) 10%, transparent); }
+  .pick-row.on .box { background: var(--brand); border-color: var(--brand); }
+  .pick-row.on .box::after { content: "✓"; }
+  .pick-row .grow { flex: 1; min-width: 0; }
+  .picker { position: fixed; inset: 0; z-index: 25; background: var(--card); display: flex; flex-direction: column; }
+  .picker-head { padding: calc(env(safe-area-inset-top) + 12px) 14px 10px; border-bottom: 1px solid var(--line); }
+  .picker-list { flex: 1; overflow-y: auto; padding: 0 14px; -webkit-overflow-scrolling: touch; }
+  .picker-foot .grow { flex: 1; }
+  .picker-foot { padding: 10px 14px calc(env(safe-area-inset-bottom) + 10px); border-top: 1px solid var(--line); display: flex; gap: 8px; }
 </style>
 </head>
 <body>
@@ -437,10 +448,13 @@ views.groups = function () {
         <div class="grow"><div class="title">${esc(g.name)}</div><div class="sub">${membersOf(g.id).length} people</div></div>
         <span class="muted">›</span></div>`).join("")}</div>`
       : `<div class="card empty">No groups yet. Make one like "Tuesday Group", "Volunteers" or "Family".</div>`}
-    <div class="row" style="margin:16px 4px 10px"><h2 class="grow" style="margin:0">Everyone (${S.people.length})</h2></div>
-    ${S.people.length ? `<div class="card" style="padding:4px 12px">${[...S.people].sort((a, b) => a.name.localeCompare(b.name)).map(personRow).join("")}</div>` : ""}
+    <div class="row" style="margin:16px 4px 10px"><h2 class="grow" style="margin:0">My contacts (${S.people.length})</h2>
+      <button class="btn ghost small" id="loadC">＋ Load contacts</button></div>
+    ${S.people.length ? `<details class="card"><summary>Show all ${S.people.length}</summary>${[...S.people].sort((a, b) => a.name.localeCompare(b.name)).map(personRow).join("")}</details>`
+      : `<div class="card muted">Load your phone's contacts once, then you can tick people into any group.</div>`}
   `;
   $("#newGroup").onclick = () => editGroup(null);
+  $("#loadC").onclick = () => loadContacts(() => views.groups());
   v.querySelectorAll("[data-open]").forEach(el => el.onclick = () => { openGroup = el.dataset.open; renderGroup(openGroup); });
   bindPersonRows(v);
 };
@@ -456,7 +470,6 @@ function bindPersonRows(v, gid) {
 }
 function renderGroup(gid) {
   const g = groupById(gid), members = membersOf(gid).sort((a, b) => a.name.localeCompare(b.name));
-  const others = S.people.filter(p => !p.groups.includes(gid));
   const v = $("#view");
   v.innerHTML = `
     <button class="btn ghost small" id="back">‹ All groups</button>
@@ -465,26 +478,20 @@ function renderGroup(gid) {
         <h3 class="grow" style="margin:0;font-size:18px">${esc(g.name)}</h3>
         <button class="btn ghost small" id="editG">Edit</button></div>
       <p class="muted" style="margin:6px 0 12px">${members.length} people</p>
-      <button class="btn block" id="pickC" style="padding:15px;font-size:17px">📇 Add from my contacts</button>
-      ${others.length ? `<button class="btn block secondary" id="addExisting" style="margin-top:8px">👥 Add people already in my app (${others.length})</button>` : ""}
+      <button class="btn block" id="pickC" style="padding:15px;font-size:17px">✅ Choose people</button>
       <details style="margin-top:10px"><summary class="muted">Other ways to add</summary>
         <div class="row wrap" style="margin-top:8px">
           <button class="btn small ghost" id="addP">Type in a person</button>
-          <button class="btn small ghost" id="importV">Import contacts file (.vcf)</button>
-          <input type="file" id="vcfIn" accept=".vcf,text/vcard,text/x-vcard" class="hidden">
         </div></details>
     </div>
     ${members.length ? `<div class="card" style="padding:4px 12px">${members.map(personRow).join("")}</div>`
-      : `<div class="card empty">No one in this group yet.<br>Tap <b>Add from my contacts</b>, check off the people you want, then tap <b>Done</b>.</div>`}
+      : `<div class="card empty">No one in this group yet.<br>Tap <b>Choose people</b> and tick everyone you want.</div>`}
     <button class="btn block" id="msgG" ${members.length ? "" : "disabled"}>✉️ Message this group</button>
   `;
   $("#back").onclick = () => { openGroup = null; views.groups(); };
   $("#editG").onclick = () => editGroup(g);
   $("#addP").onclick = () => editPerson(null, gid);
-  $("#pickC").onclick = () => pickContacts(gid);
-  if ($("#addExisting")) $("#addExisting").onclick = () => addExisting(gid, others);
-  $("#importV").onclick = () => $("#vcfIn").click();
-  $("#vcfIn").onchange = async e => { const f = e.target.files[0]; if (f) importPeople(parseVcf(await f.text()), gid); };
+  $("#pickC").onclick = () => openChecklist(gid);
   $("#msgG").onclick = () => { const d = draft(); d.groupIds = [gid]; save(); go("send"); };
   bindPersonRows(v, gid);
 }
@@ -494,7 +501,7 @@ function editGroup(g) {
     <label for="gName">Group name</label><input id="gName" value="${esc(g.name)}" placeholder="e.g. Tuesday Group">
     <label>Color</label><div class="chips" id="gColors">${COLORS.map(c => `<button class="chip ${c === g.color ? "on" : ""}" data-c="${c}"><span class="dot" style="background:${c}"></span></button>`).join("")}</div>
     <div class="row" style="margin-top:18px">${isNew ? "" : `<button class="btn danger" id="gDel">Delete</button>`}
-      <span class="grow"></span><button class="btn ghost" id="gCancel">Cancel</button><button class="btn" id="gSave">${isNew && canPickContacts() ? "Next: pick people" : "Save"}</button></div>`,
+      <span class="grow"></span><button class="btn ghost" id="gCancel">Cancel</button><button class="btn" id="gSave">${isNew ? "Next: choose people" : "Save"}</button></div>`,
   (el, close) => {
     let color = g.color;
     el.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { color = b.dataset.c; el.querySelectorAll("[data-c]").forEach(x => x.classList.toggle("on", x === b)); });
@@ -504,7 +511,7 @@ function editGroup(g) {
       const name = $("#gName", el).value.trim(); if (!name) return toast("Give the group a name.");
       g.name = name; g.color = color; if (isNew) S.groups.push(g);
       save(); close(); openGroup = g.id; views.groups();
-      if (isNew && canPickContacts()) pickContacts(g.id);
+      if (isNew) openChecklist(g.id);
     };
     if ($("#gDel", el)) $("#gDel", el).onclick = () => {
       if (!confirm(`Delete "${g.name}"? People stay in your list; they're just removed from this group.`)) return;
@@ -544,45 +551,18 @@ function editPerson(p, gid) {
     };
   });
 }
-function addExisting(gid, others) {
-  sheet(`<h2>Add to ${esc(groupById(gid).name)}</h2>
-    <div>${others.sort((a, b) => a.name.localeCompare(b.name)).map(p => `<label class="check" style="color:var(--ink);font-weight:500"><input type="checkbox" value="${p.id}"> ${esc(p.name)}</label>`).join("")}</div>
-    <div class="row" style="margin-top:14px"><span class="grow"></span><button class="btn ghost" id="xCancel">Cancel</button><button class="btn" id="xAdd">Add</button></div>`,
-  (el, close) => {
-    $("#xCancel", el).onclick = close;
-    $("#xAdd", el).onclick = () => {
-      el.querySelectorAll("input:checked").forEach(c => S.people.find(p => p.id === c.value).groups.push(gid));
-      save(); close(); views.groups();
-    };
-  });
-}
 function canPickContacts() { return "contacts" in navigator && "ContactsManager" in window; }
-async function pickContacts(gid) {
-  if (!canPickContacts()) {
-    return sheet(`<h2>📇 Contacts</h2>
-      <p>Picking from your contacts works in <b>Chrome on Android</b> when the app is opened from its web link
-      (or from the home-screen icon you added from Chrome).</p>
-      <p class="muted">You seem to be using a different browser or a preview. Open the app's link in Chrome on your phone and try again.
-      Until then, you can use <b>Other ways to add</b>.</p>
-      <div class="row"><span class="grow"></span><button class="btn" id="ccOk">OK</button></div>`,
-      (el, close) => $("#ccOk", el).onclick = close);
-  }
-  try {
-    const picked = await navigator.contacts.select(["name", "tel", "email"], { multiple: true });
-    importPeople(picked.map(c => ({ name: (c.name && c.name[0]) || "", phone: (c.tel && c.tel[0]) || "", email: (c.email && c.email[0]) || "" })), gid);
-  } catch (e) { if (e.name !== "AbortError") toast("Couldn't open contacts: " + e.message); }
-}
 function parseVcf(text) {
   const out = [];
   text.replace(/\r\n[ \t]/g, "").split(/BEGIN:VCARD/i).slice(1).forEach(card => {
     const get = re => { const m = card.match(re); return m ? m[1].trim() : ""; };
     let name = get(/^FN[^:\n]*:(.*)$/im);
     if (!name) { const n = get(/^N(?:;[^:\n]*)?:(.*)$/im).split(";"); name = [n[1], n[0]].filter(Boolean).join(" "); }
-    out.push({ name: name.replace(/\\,/g, ","), phone: get(/^(?:item\d+\.)?TEL[^:\n]*:(.*)$/im), email: get(/^(?:item\d+\.)?EMAIL[^:\n]*:(.*)$/im) });
+    out.push({ name: name.replace(/\\,/g, ","), phone: get(/^(?:item\d+\.)?TEL[^:\n]*(?:CELL|MOBILE)[^:\n]*:(.*)$/im) || get(/^(?:item\d+\.)?TEL[^:\n]*:(.*)$/im), email: get(/^(?:item\d+\.)?EMAIL[^:\n]*:(.*)$/im) });
   });
   return out;
 }
-function importPeople(list, gid) {
+function importPeople(list, gid, quiet) {
   let added = 0, linked = 0;
   list.forEach(c => {
     if (!c.name && !c.phone && !c.email) return;
@@ -591,15 +571,108 @@ function importPeople(list, gid) {
       (ph && cleanPhone(p.phone).replace(/^\+?1(?=\d{10}$)/, "") === ph) ||
       (c.email && p.email && p.email.toLowerCase() === c.email.toLowerCase()));
     if (existing) {
-      if (!existing.groups.includes(gid)) { existing.groups.push(gid); linked++; }
+      if (gid && !existing.groups.includes(gid)) { existing.groups.push(gid); linked++; }
       if (!existing.phone && c.phone) existing.phone = c.phone;
       if (!existing.email && c.email) existing.email = c.email;
     } else {
-      S.people.push({ id: uid(), name: c.name || c.phone || c.email, phone: c.phone || "", email: c.email || "", groups: [gid] }); added++;
+      S.people.push({ id: uid(), name: c.name || c.phone || c.email, phone: c.phone || "", email: c.email || "", groups: gid ? [gid] : [] }); added++;
     }
   });
-  save(); views.groups();
-  toast(`Added ${added} new${linked ? `, ${linked} already in your list` : ""}`);
+  save();
+  if (!quiet) { views.groups(); toast(`Added ${added} new${linked ? `, ${linked} already in your list` : ""}`); }
+  return { added, linked };
+}
+
+/* ---------- Contacts library + checklist ---------- */
+function loadContacts(after) {
+  sheet(`<h2>📇 Load your contacts</h2>
+    <p>Do this once. Your contacts are saved <b>only in this app on your phone</b>. After that you just tick people into groups.</p>
+    <h3>Step 1: Save your contacts as a file</h3>
+    <p class="muted" style="margin-top:0"><b>Google Contacts app:</b> tap <b>Fix &amp; manage</b> → <b>Export to file</b> → Save.<br>
+    <b>Samsung Contacts app:</b> tap ☰ → <b>Manage contacts</b> → <b>Import or export contacts</b> → <b>Export</b> → <b>Internal storage</b>.<br>
+    This makes a file ending in <b>.vcf</b>, usually in Downloads.</p>
+    <h3>Step 2: Open that file here</h3>
+    <button class="btn block" id="lcFile">📂 Choose the contacts file</button>
+    <input type="file" id="lcIn" accept=".vcf,text/vcard,text/x-vcard,text/directory" class="hidden">
+    ${canPickContacts() ? `<p class="muted" style="margin-top:16px">Or add a few at a time with your phone's picker:</p>
+      <button class="btn block secondary" id="lcPick">Pick from phone</button>` : ""}
+    <div class="row" style="margin-top:16px"><span class="grow"></span><button class="btn ghost" id="lcClose">Close</button></div>`,
+  (el, close) => {
+    $("#lcClose", el).onclick = close;
+    $("#lcFile", el).onclick = () => $("#lcIn", el).click();
+    $("#lcIn", el).onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      const list = parseVcf(await f.text()).filter(c => c.phone || c.email);
+      if (!list.length) return toast("No contacts with a phone or email found in that file.");
+      const r = importPeople(list, null, true);
+      close(); toast(`Loaded ${r.added} contacts`); after && after();
+    };
+    if ($("#lcPick", el)) $("#lcPick", el).onclick = async () => {
+      try {
+        const picked = await navigator.contacts.select(["name", "tel", "email"], { multiple: true });
+        const r = importPeople(picked.map(c => ({ name: (c.name && c.name[0]) || "", phone: (c.tel && c.tel[0]) || "", email: (c.email && c.email[0]) || "" })), null, true);
+        close(); toast(`Added ${r.added}`); after && after();
+      } catch (e) { if (e.name !== "AbortError") toast("Couldn't open contacts: " + e.message); }
+    };
+  });
+}
+
+function openChecklist(gid) {
+  const g = groupById(gid); if (!g) return;
+  if (!S.people.length) return loadContacts(() => openChecklist(gid));
+  const chosen = new Set(membersOf(gid).map(p => p.id));
+  const box = document.createElement("div"); box.className = "picker";
+  const people = [...S.people].sort((a, b) => a.name.localeCompare(b.name));
+  box.innerHTML = `
+    <div class="picker-head">
+      <div class="row"><h2 class="grow" style="margin:0"><span class="dot" style="background:${g.color}"></span> ${esc(g.name)}</h2>
+        <button class="btn ghost small" id="ckMore">＋ Load contacts</button></div>
+      <input id="ckSearch" type="search" placeholder="🔍 Search name or number" style="margin-top:10px" autocomplete="off">
+      <div class="row" style="margin-top:8px"><span class="muted grow" id="ckCount"></span>
+        <button class="btn ghost small" id="ckOnly">Show ticked only</button></div>
+    </div>
+    <div class="picker-list" id="ckList">${people.map(p => `
+      <div class="pick-row ${chosen.has(p.id) ? "on" : ""}" data-id="${p.id}" data-q="${esc((p.name + " " + p.phone + " " + cleanPhone(p.phone) + " " + p.email).toLowerCase())}">
+        <div class="box"></div>
+        <div class="grow"><div class="title" style="font-weight:600">${esc(p.name)}</div>
+          <div class="sub muted" style="font-size:13px">${esc([p.phone, p.email].filter(Boolean).join(" · "))}</div></div>
+      </div>`).join("")}
+      <div class="empty hidden" id="ckNone">No matches</div>
+    </div>
+    <div class="picker-foot"><button class="btn ghost" id="ckCancel">Cancel</button>
+      <button class="btn grow" id="ckDone">Done</button></div>`;
+  document.body.appendChild(box);
+  const rows = [...box.querySelectorAll(".pick-row")];
+  let onlyTicked = false;
+  const count = () => { $("#ckCount", box).textContent = `${chosen.size} ticked`; $("#ckDone", box).textContent = `Done (${chosen.size} in group)`; };
+  const filter = () => {
+    const q = $("#ckSearch", box).value.trim().toLowerCase(), qd = q.replace(/\D/g, "");
+    let shown = 0;
+    rows.forEach(r => {
+      const ok = (!q || r.dataset.q.includes(q) || (qd.length > 2 && r.dataset.q.includes(qd))) && (!onlyTicked || chosen.has(r.dataset.id));
+      r.classList.toggle("hidden", !ok); if (ok) shown++;
+    });
+    $("#ckNone", box).classList.toggle("hidden", shown > 0);
+  };
+  $("#ckList", box).addEventListener("click", e => {
+    const r = e.target.closest(".pick-row"); if (!r) return;
+    const id = r.dataset.id;
+    chosen.has(id) ? chosen.delete(id) : chosen.add(id);
+    r.classList.toggle("on", chosen.has(id)); count();
+  });
+  $("#ckSearch", box).oninput = filter;
+  $("#ckOnly", box).onclick = e => { onlyTicked = !onlyTicked; e.target.textContent = onlyTicked ? "Show everyone" : "Show ticked only"; filter(); };
+  $("#ckCancel", box).onclick = () => { box.remove(); views.groups(); };
+  $("#ckMore", box).onclick = () => { box.remove(); loadContacts(() => openChecklist(gid)); };
+  $("#ckDone", box).onclick = () => {
+    S.people.forEach(p => {
+      const has = p.groups.includes(gid), want = chosen.has(p.id);
+      if (want && !has) p.groups.push(gid);
+      if (!want && has) p.groups = p.groups.filter(x => x !== gid);
+    });
+    save(); box.remove(); openGroup = gid; views.groups(); toast(`${chosen.size} people in ${g.name}`);
+  };
+  count();
 }
 
 /* ---------- TEMPLATES ---------- */
