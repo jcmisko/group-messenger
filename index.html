@@ -141,6 +141,43 @@ const cleanPhone = p => String(p || "").replace(/[^\d+]/g, "");
 const firstName = n => String(n || "").trim().split(/\s+/)[0] || "";
 const groupById = id => S.groups.find(g => g.id === id);
 const membersOf = gid => S.people.filter(p => p.groups.includes(gid));
+/* ---------- Android app bridge (absent in the browser version) ---------- */
+const NATIVE = (window.Android && window.Android.isNative && window.Android.isNative()) ? window.Android : null;
+const _cbs = {};
+window.__nativeCb = (id, data) => { const f = _cbs[id]; delete _cbs[id]; if (f) f(data); };
+function nativeAsync(method, ...args) {
+  return new Promise(res => { const id = uid(); _cbs[id] = res; NATIVE[method](id, ...args); });
+}
+async function ensurePermission(name, why) {
+  if (NATIVE.hasPermission(name)) return true;
+  if (why) toast(why, 3500);
+  const r = await nativeAsync("requestPermission", name);
+  return !!(r && r.granted);
+}
+/** Brings the phone's contacts into the app (adds new ones, updates changed ones). */
+async function syncPhoneContacts() {
+  if (!await ensurePermission("contacts", "Allow contacts so you can tick people into groups.")) {
+    toast("Contacts permission is needed. You can allow it in Settings → Apps → Group Messenger → Permissions.", 5000);
+    return false;
+  }
+  let list = [];
+  try { list = JSON.parse(NATIVE.getContacts() || "[]"); } catch {}
+  const norm = ph => cleanPhone(ph).replace(/^\+?1(?=\d{10}$)/, "");
+  const seen = new Set();
+  list.forEach(c => {
+    let p = S.people.find(x => x.key === c.key) ||
+      S.people.find(x => !x.key && ((c.phone && norm(x.phone) === norm(c.phone)) || (c.email && x.email && x.email.toLowerCase() === c.email.toLowerCase())));
+    if (p) Object.assign(p, { key: c.key, name: c.name, phone: c.phone, email: c.email, note: c.note });
+    else { p = { id: uid(), key: c.key, name: c.name, phone: c.phone, email: c.email, note: c.note, groups: [] }; S.people.push(p); }
+    seen.add(p.id);
+  });
+  // Drop contacts deleted from the phone, unless they're still in a group
+  S.people = S.people.filter(p => seen.has(p.id) || p.groups.length);
+  save();
+  return true;
+}
+
+window.toast = toast;
 function toast(msg, ms = 2600) {
   const t = document.createElement("div"); t.className = "toast"; t.textContent = msg;
   document.body.appendChild(t); setTimeout(() => t.remove(), ms);
@@ -377,25 +414,55 @@ function startSession(d, people) {
   save(); renderSession();
 }
 
+let autoSending = false;
+async function autoSendAll(entry) {
+  const todo = entry.recipients.filter(r => !r.sent && cleanPhone(r.to));
+  if (!todo.length) return;
+  if (!await ensurePermission("sms", "Allow Group Messenger to send texts.")) {
+    return toast("Texting permission is needed. If Android won't allow it, open Settings → Apps → Group Messenger → ⋮ → Allow restricted settings, then try again.", 7000);
+  }
+  if (!confirm(`Send ${todo.length} private text${todo.length === 1 ? "" : "s"} now from your phone number?`)) return;
+  autoSending = true; renderSession();
+  for (const r of todo) {
+    if (!autoSending) break;
+    const res = await Promise.race([
+      nativeAsync("sendSms", cleanPhone(r.to), fullMessage(entry, r)),
+      new Promise(ok => setTimeout(() => ok({ ok: false, error: "No answer from phone" }), 45000))
+    ]);
+    r.sent = !!res.ok; r.error = res.ok ? "" : (res.error || "Not sent");
+    save(); if (tab === "send" && S.session) renderSession();
+    await new Promise(ok => setTimeout(ok, 1200)); // gentle pace so the carrier doesn't block it
+  }
+  autoSending = false;
+  const failed = entry.recipients.filter(r => !r.sent).length;
+  if (tab === "send" && S.session) renderSession();
+  toast(failed ? `${failed} didn't send. Tap Send next to them to try through Messages.` : "All texts sent ✅", 4500);
+}
 function renderSession() {
   const entry = S.history.find(h => h.id === S.session.historyId);
   if (!entry) { S.session = null; save(); return views.send(); }
   const flyer = S.session.flyer;
   const done = entry.recipients.filter(r => r.sent).length, total = entry.recipients.length;
-  const canShareFiles = !!(navigator.canShare && navigator.share);
+  const canShareFiles = !!NATIVE || !!(navigator.canShare && navigator.share);
+  const canAuto = !!NATIVE && entry.channel === "sms" && !flyer;
   const v = $("#view");
   v.innerHTML = `
     <div class="card">
       <div class="row"><h3 class="grow" style="margin:0">Sending ${entry.channel === "sms" ? "texts" : "emails"}: ${esc(entry.groupNames.join(", "))}</h3></div>
       <div class="progress"><div style="width:${total ? done / total * 100 : 0}%"></div></div>
-      <p class="muted" style="margin:0">${done} of ${total} sent. Tap <b>${flyer ? "Send flyer" : "Send"}</b> for each person, hit send in your ${entry.channel === "sms" ? "Messages" : "email"} app, then come back here.</p>
-      ${flyer ? `<p class="muted">${canShareFiles
+      <p class="muted" style="margin:0">${done} of ${total} sent.${autoSending ? "" : ` Tap <b>${flyer ? "Send flyer" : "Send"}</b> for each person, hit send in your ${entry.channel === "sms" ? "Messages" : "email"} app, then come back here.`}</p>
+      ${canAuto && done < total ? (autoSending
+        ? `<button class="btn block danger" id="autoStop" style="margin-top:10px">⏸ Stop sending (${done} of ${total} done)</button>`
+        : `<button class="btn block ok" id="autoAll" style="margin-top:10px">⚡ Send ${done ? "the other " + (total - done) : "all " + total} automatically</button>
+           <p class="muted" style="margin:6px 0 0">Each person gets their own private text from your number. They'll show in your Messages app too.</p>`) : ""}
+      ${flyer && NATIVE ? `<p class="muted">Tap <b>Send flyer</b>: your Messages app opens with the person, flyer and text filled in. Just hit send.</p>` : ""}
+      ${flyer && !NATIVE ? `<p class="muted">${canShareFiles
         ? `<b>With a flyer:</b> their ${entry.channel === "sms" ? "number" : "email"} is copied for you. Choose your ${entry.channel === "sms" ? "Messages" : "email"} app, then paste it into the "To" field.`
         : `Your browser can't attach images directly. Use "Text only", or open this app in Chrome.`}</p>` : ""}
     </div>
     <div class="card" style="padding:4px 12px">
       ${entry.recipients.map((r, i) => `<div class="list-item">
-        <div class="grow"><div class="title">${r.sent ? "✅ " : ""}${esc(r.name)}</div><div class="sub">${esc(r.to)}</div></div>
+        <div class="grow"><div class="title">${r.sent ? "✅ " : r.error ? "⚠️ " : ""}${esc(r.name)}</div><div class="sub">${esc(r.to)}${r.error && !r.sent ? ` · <span style="color:var(--danger)">${esc(r.error)}</span>` : ""}</div></div>
         ${flyer && canShareFiles ? `<button class="btn small ${r.sent ? "secondary" : ""}" data-share="${i}">${r.sent ? "Again" : "Send flyer"}</button>
           <button class="btn ghost small" data-send="${i}" title="Send without image">Text only</button>`
         : `<button class="btn small ${r.sent ? "secondary" : ""}" data-send="${i}">${r.sent ? "Again" : "Send"}</button>`}
@@ -415,6 +482,10 @@ function renderSession() {
   v.querySelectorAll("[data-share]").forEach(b => b.onclick = async () => {
     const i = +b.dataset.share, r = entry.recipients[i];
     const body = fullMessage(entry, r);
+    if (NATIVE) {
+      NATIVE.shareTo(entry.channel, entry.channel === "sms" ? cleanPhone(r.to) : r.to, personalize(entry.subject, r), body, flyer);
+      mark(i, true); return;
+    }
     try {
       try { await navigator.clipboard.writeText(entry.channel === "sms" ? cleanPhone(r.to) : r.to); toast(`Copied ${r.to}. Paste it into "To"`, 4000); } catch {}
       const file = await dataUrlToFile(flyer, "flyer.jpg");
@@ -426,6 +497,9 @@ function renderSession() {
   });
   v.querySelectorAll("[data-mark]").forEach(b => b.onclick = () => mark(+b.dataset.mark, true));
   v.querySelectorAll("[data-undo]").forEach(b => b.onclick = () => mark(+b.dataset.undo, false));
+  if ($("#autoAll")) $("#autoAll").onclick = () => autoSendAll(entry);
+  if ($("#autoStop")) $("#autoStop").onclick = () => { autoSending = false; renderSession(); };
+  if (autoSending) v.querySelectorAll("[data-send],[data-share],[data-mark],[data-undo],#finish,#cancel").forEach(b => b.disabled = true);
   $("#finish").onclick = () => {
     S.session = null;
     if (done === total) S.draft = null;
@@ -453,12 +527,12 @@ views.groups = function () {
         <span class="muted">›</span></div>`).join("")}</div>`
       : `<div class="card empty">No groups yet. Make one like "Tuesday Group", "Volunteers" or "Family".</div>`}
     <div class="row" style="margin:16px 4px 10px"><h2 class="grow" style="margin:0">My contacts (${S.people.length})</h2>
-      <button class="btn ghost small" id="loadC">＋ Load contacts</button></div>
+      ${NATIVE ? "" : `<button class="btn ghost small" id="loadC">＋ Load contacts</button>`}</div>
     ${S.people.length ? `<details class="card"><summary>Show all ${S.people.length}</summary>${[...S.people].sort((a, b) => a.name.localeCompare(b.name)).map(personRow).join("")}</details>`
-      : `<div class="card muted">Load your phone's contacts once, then you can tick people into any group.</div>`}
+      : `<div class="card muted">${NATIVE ? "Open a group and tap <b>Choose people</b> to see your phone's contacts." : "Load your phone's contacts once, then you can tick people into any group."}</div>`}
   `;
   $("#newGroup").onclick = () => editGroup(null);
-  $("#loadC").onclick = () => loadContacts(() => views.groups());
+  if ($("#loadC")) $("#loadC").onclick = () => loadContacts(() => views.groups());
   v.querySelectorAll("[data-open]").forEach(el => el.onclick = () => { openGroup = el.dataset.open; renderGroup(openGroup); });
   bindPersonRows(v);
 };
@@ -626,6 +700,15 @@ function loadContacts(after) {
 }
 
 function openChecklist(gid, restore) {
+  if (NATIVE) {
+    syncPhoneContacts().then(ok => {
+      if (!ok) return;
+      if (!S.people.length) return toast("No contacts with a phone number or email found on this phone.");
+      renderChecklist(gid, restore);
+    });
+  } else renderChecklist(gid, restore);
+}
+function renderChecklist(gid, restore) {
   const g = groupById(gid); if (!g) { ck = null; save(); return; }
   if (!S.people.length) return loadContacts(() => openChecklist(gid));
   document.querySelector(".picker")?.remove();
@@ -637,7 +720,7 @@ function openChecklist(gid, restore) {
   box.innerHTML = `
     <div class="picker-head">
       <div class="row"><h2 class="grow" style="margin:0"><span class="dot" style="background:${g.color}"></span> ${esc(g.name)}</h2>
-        <button class="btn ghost small" id="ckMore">＋ Load contacts</button></div>
+        ${NATIVE ? "" : `<button class="btn ghost small" id="ckMore">＋ Load contacts</button>`}</div>
       <p class="muted" style="margin:6px 0 0">Tap names to add them. Each tap is saved right away.</p>
       <div class="row" style="margin-top:8px"><b class="grow" id="ckCount"></b>
         <button class="btn ghost small" id="ckOnly"></button></div>
@@ -696,7 +779,7 @@ function openChecklist(gid, restore) {
   $("#ckSearch", box).oninput = e => { ck.q = e.target.value; save(); filter(); };
   $("#ckOnly", box).onclick = () => { ck.only = !ck.only; save(); refresh(); filter(); };
   let t; list.addEventListener("scroll", () => { clearTimeout(t); t = setTimeout(() => { ck.scroll = list.scrollTop; save(); }, 200); });
-  $("#ckMore", box).onclick = () => { closeChecklist(); loadContacts(() => openChecklist(gid)); };
+  if ($("#ckMore", box)) $("#ckMore", box).onclick = () => { closeChecklist(); loadContacts(() => openChecklist(gid)); };
   $("#ckDone", box).onclick = () => { if (history.state && history.state.ck) history.back(); else closeChecklist(); };
   refresh(); filter();
   list.scrollTop = ck.scroll || 0;
@@ -788,7 +871,7 @@ function showHistory(h) {
     <div class="preview">${esc(fullMessage(h, sample))}</div>
     <h3 style="margin-top:14px">Recipients</h3>
     ${h.recipients.map(r => `<div class="list-item"><div class="grow"><div class="title">${esc(r.name)}</div><div class="sub">${esc(r.to)}</div></div>
-      <span class="tag ${r.sent ? "ok" : "warn"}">${r.sent ? "sent" : "not sent"}</span></div>`).join("")}
+      <span class="tag ${r.sent ? "ok" : "warn"}">${r.sent ? "sent" : r.error ? "failed" : "not sent"}</span></div>`).join("")}
     <div class="row wrap" style="margin-top:16px">
       <button class="btn danger small" id="hDel">Delete</button><span class="grow"></span>
       ${unsent.length && !S.session ? `<button class="btn secondary small" id="hResume">Finish sending (${unsent.length})</button>` : ""}
@@ -820,8 +903,8 @@ function openSettings() {
       <button class="btn secondary" id="bImport">⬆️ Restore backup</button>
       <input type="file" id="bFile" accept="application/json,.json" class="hidden">
     </div>
-    <h3 style="margin-top:20px">Install on your home screen</h3>
-    <p class="muted">In Chrome, tap the ⋮ menu → <b>Add to Home screen</b> (or <b>Install app</b>). It will then open like a normal app.</p>
+    ${NATIVE ? "" : `<h3 style="margin-top:20px">Install on your home screen</h3>
+    <p class="muted">In Chrome, tap the ⋮ menu → <b>Add to Home screen</b> (or <b>Install app</b>). It will then open like a normal app.</p>`}
     <h3 style="margin-top:20px">Danger zone</h3>
     <button class="btn danger small" id="bWipe">Erase everything</button>
     <div class="row" style="margin-top:18px"><span class="grow"></span><button class="btn ghost" id="bClose">Close</button></div>`,
@@ -829,6 +912,8 @@ function openSettings() {
     $("#bClose", el).onclick = close;
     $("#bExport", el).onclick = () => {
       const data = { ...S, session: null, draft: null, exportedAt: new Date().toISOString(), app: "group-messenger" };
+      const fname = `group-messenger-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      if (NATIVE) return NATIVE.saveFile(fname, "application/json", JSON.stringify(data, null, 2));
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
       a.download = `group-messenger-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click();
@@ -853,13 +938,27 @@ function openSettings() {
 }
 
 /* ---------- Boot ---------- */
+async function takeShared() {
+  if (!NATIVE) return;
+  let inc = null; try { inc = JSON.parse(NATIVE.takeIncoming() || "null"); } catch {}
+  if (!inc) return;
+  const d = draft();
+  if (inc.text) d.body = inc.text;
+  if (inc.subject && !d.subject) d.subject = inc.subject;
+  if (inc.image) { try { d.flyer = await shrinkImage(await dataUrlToFile(inc.image, "shared")); } catch {} }
+  save(); ck = null; document.querySelector(".picker")?.remove();
+  go("send");
+  toast(S.session ? "Got it. Finish or cancel this send, then your shared message is ready." : "Got it! Now tap the groups to send to.", 4500);
+}
+window.onNativeShare = takeShared;
 (function restore() {
   const ui = S.ui || {};
   if (ui.group && groupById(ui.group)) openGroup = ui.group;
   go(S.session ? "send" : (ui.tab || "send"));
   if (ui.ck && groupById(ui.ck.gid)) { history.replaceState({}, ""); history.pushState({ ck: 1 }, ""); openChecklist(ui.ck.gid, ui.ck); }
 })();
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+takeShared();
+if (!NATIVE && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
 </body>
 </html>
