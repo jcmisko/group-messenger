@@ -442,30 +442,42 @@ async function autoSendAll(entry, withFlyer) {
   if (!await ensurePermission("sms", "Allow Group Messenger to send texts.")) {
     return toast("Texting permission is needed. If Android won't allow it, open Settings → Apps → Group Messenger → ⋮ → Allow restricted settings, then try again.", 7000);
   }
+  await ensurePermission("notifications"); // for the "Sending 3 of 20" notification; sending works either way
   const what = withFlyer ? "picture text (flyer + message)" : "private text";
-  if (!confirm(`Send ${todo.length} ${what}${todo.length === 1 ? "" : "s"} now from your phone number? Each person gets their own.`)) return;
-  const image = withFlyer ? await mmsSizedImage(S.session.flyer) : null;
-  autoSending = true; renderSession();
-  let failsInARow = 0, lastError = "";
-  for (const r of todo) {
-    if (!autoSending) break;
-    autoCurrent = r.id; if (tab === "send" && S.session) renderSession();
-    const body = fullMessage(entry, r);
-    const res = await Promise.race([
-      withFlyer ? nativeAsync("sendMms", cleanPhone(r.to), body, image) : nativeAsync("sendSms", cleanPhone(r.to), body),
-      new Promise(ok => setTimeout(() => ok({ ok: false, error: "No answer from phone" }), withFlyer ? 90000 : 45000))
-    ]);
-    r.sent = !!res.ok; r.error = res.ok ? "" : (res.error || "Not sent");
-    failsInARow = res.ok ? 0 : failsInARow + 1; lastError = r.error;
-    save(); if (tab === "send" && S.session) renderSession();
-    if (failsInARow >= 3) { toast(`Stopped: ${lastError}.`, 6000); break; }
-    await new Promise(ok => setTimeout(ok, withFlyer ? 2500 : 1200)); // gentle pace so the carrier doesn't block it
-  }
-  autoSending = false; autoCurrent = null;
-  const failed = entry.recipients.filter(r => !r.sent).length;
-  if (tab === "send" && S.session) renderSession();
-  if (failsInARow < 3) toast(failed ? `${failed} didn't send. Tap the button again to retry, or send them one at a time.` : "All sent ✅ They're in your Messages app too.", 5000);
+  if (!confirm(`Send ${todo.length} ${what}${todo.length === 1 ? "" : "s"} now from your phone number? Each person gets their own.\n\nIt keeps sending even if you turn off the screen or switch apps.`)) return;
+  const image = withFlyer ? await mmsSizedImage(S.session.flyer) : "";
+  const job = { jobId: entry.id, image, items: todo.map(r => ({ rid: r.id, number: cleanPhone(r.to), text: fullMessage(entry, r) })) };
+  todo.forEach(r => { r.error = ""; });
+  if (!NATIVE.startSendJob(JSON.stringify(job))) return;
+  autoSending = true; save(); renderSession();
 }
+/** Copies the background sender's progress into the history entry it belongs to. */
+function syncSendJob() {
+  if (!NATIVE || !NATIVE.getSendJob) return;
+  let job = null; try { job = JSON.parse(NATIVE.getSendJob() || "null"); } catch {}
+  if (!job) { autoSending = false; autoCurrent = null; return; }
+  const entry = S.history.find(h => h.id === job.jobId);
+  const wasSending = autoSending;
+  autoSending = !!job.running; autoCurrent = null;
+  if (entry) {
+    job.items.forEach(it => {
+      const r = entry.recipients.find(x => x.id === it.rid); if (!r) return;
+      if (it.status === "sent") { r.sent = true; r.error = ""; }
+      else if (it.status === "failed") { r.sent = false; r.error = it.error || "Not sent"; }
+      else if (it.status === "sending") autoCurrent = r.id;
+    });
+    save();
+  }
+  if (wasSending && !autoSending && entry) {
+    const failed = entry.recipients.filter(r => !r.sent).length;
+    toast(job.stoppedReason ? job.stoppedReason : failed ? `${failed} didn't send. Tap the green button to retry, or send them one at a time.` : "All sent ✅ They're in your Messages app too.", 6000);
+  }
+}
+window.onSendProgress = () => {
+  syncSendJob();
+  if (S.session && tab === "send") renderSession();
+  else if (tab === "history" && !document.querySelector(".sheet-bg")) views.history();
+};
 function renderSession() {
   const entry = S.history.find(h => h.id === S.session.historyId);
   if (!entry) { S.session = null; save(); return views.send(); }
@@ -478,7 +490,7 @@ function renderSession() {
     <div class="card">
       <div class="row"><h3 class="grow" style="margin:0">Sending ${entry.channel === "sms" ? "texts" : "emails"}: ${esc(entry.groupNames.join(", "))}</h3></div>
       <div class="progress"><div style="width:${total ? done / total * 100 : 0}%"></div></div>
-      <p class="muted" style="margin:0">${done} of ${total} sent.${autoSending ? " Sending… you can leave this screen open." : canAuto
+      <p class="muted" style="margin:0">${done} of ${total} sent.${autoSending ? " Sending in the background. You can turn off the screen or use other apps. Watch progress in your notifications." : canAuto
         ? ` Tap the green button at the bottom to send everyone their own private ${flyer ? "picture text" : "text"}, all at once. They'll show in your Messages app too.`
         : ` Tap <b>${flyer ? "Send flyer" : "Send"}</b> for each person, hit send in your ${entry.channel === "sms" ? "Messages" : "email"} app, then come back here.`}</p>
       ${flyer && !NATIVE ? `<p class="muted">${canShareFiles
@@ -531,7 +543,7 @@ function renderSession() {
   document.body.classList.toggle("has-auto-bar", !!$(".auto-bar"));
   if ($("#autoAll")) $("#autoAll").onclick = () => autoSendAll(entry, !!flyer);
   if ($("#autoText")) $("#autoText").onclick = () => autoSendAll(entry, false);
-  if ($("#autoStop")) $("#autoStop").onclick = () => { autoSending = false; renderSession(); };
+  if ($("#autoStop")) $("#autoStop").onclick = () => { NATIVE.stopSendJob(); toast("Stopping after the current message…"); };
   if (autoSending) v.querySelectorAll("#finish,#cancel").forEach(b => b.disabled = true);
   $("#finish").onclick = () => {
     S.session = null;
@@ -991,6 +1003,7 @@ window.onNativeShare = takeShared;
   if (ui.ck && groupById(ui.ck.gid)) { history.replaceState({}, ""); history.pushState({ ck: 1 }, ""); openChecklist(ui.ck.gid, ui.ck); }
 })();
 takeShared();
+if (NATIVE) window.onSendProgress();
 if (!NATIVE && "serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
 </body>

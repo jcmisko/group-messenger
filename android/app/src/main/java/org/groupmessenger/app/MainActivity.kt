@@ -2,14 +2,10 @@ package org.groupmessenger.app
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
@@ -17,7 +13,6 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.provider.Telephony
-import android.telephony.SmsManager
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -34,7 +29,6 @@ import androidx.core.content.FileProvider
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
 
 /**
@@ -122,6 +116,19 @@ class MainActivity : ComponentActivity() {
         else web.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
     }
 
+    override fun onResume() {
+        super.onResume()
+        SendService.listener = {
+            web.evaluateJavascript("window.onSendProgress && window.onSendProgress()", null)
+        }
+        web.evaluateJavascript("window.onSendProgress && window.onSendProgress()", null)
+    }
+
+    override fun onPause() {
+        SendService.listener = null
+        super.onPause()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         web.saveState(outState)
@@ -168,6 +175,7 @@ class MainActivity : ComponentActivity() {
     private fun permissionsFor(name: String) = when (name) {
         "contacts" -> arrayOf(Manifest.permission.READ_CONTACTS)
         "sms" -> arrayOf(Manifest.permission.SEND_SMS)
+        "notifications" -> if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
         else -> emptyArray()
     }
 
@@ -176,71 +184,6 @@ class MainActivity : ComponentActivity() {
         val f = File(dir, name)
         f.writeBytes(bytes)
         return FileProvider.getUriForFile(this, "$packageName.files", f)
-    }
-
-    private fun smsManager(): SmsManager =
-        if (Build.VERSION.SDK_INT >= 31) getSystemService(SmsManager::class.java)
-        else @Suppress("DEPRECATION") SmsManager.getDefault()
-
-    /** Registers a one-time "sent" receiver and returns the PendingIntent that triggers it. */
-    private fun sentIntent(id: String, describe: (Int) -> String, cleanup: () -> Unit = {}): PendingIntent {
-        val action = "$packageName.SENT.$id"
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context, intent: Intent) {
-                try { unregisterReceiver(this) } catch (_: Exception) { }
-                cleanup()
-                val ok = resultCode == Activity.RESULT_OK
-                callJs(id, JSONObject().put("ok", ok).put("error", if (ok) "" else describe(resultCode)))
-            }
-        }
-        ContextCompat.registerReceiver(this, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
-        return PendingIntent.getBroadcast(
-            this, id.hashCode(), Intent(action).setPackage(packageName),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT
-        )
-    }
-
-    private fun mmsError(code: Int) = when (code) {
-        SmsManager.MMS_ERROR_NO_DATA_NETWORK -> "Picture texts need mobile data turned on"
-        SmsManager.MMS_ERROR_UNABLE_CONNECT_MMS, SmsManager.MMS_ERROR_INVALID_APN -> "Couldn't reach the carrier's picture-message service"
-        SmsManager.MMS_ERROR_HTTP_FAILURE -> "Carrier rejected the picture (it may be too big)"
-        SmsManager.MMS_ERROR_RETRY -> "Carrier busy, try again"
-        else -> "Picture text failed (code $code)"
-    }
-
-    /**
-     * Builds a picture message (MMS "send request") in the standard OMA format:
-     * the flyer image followed by the text, addressed to one person.
-     */
-    private fun buildMms(to: String, text: String, jpeg: ByteArray): ByteArray {
-        fun uintvar(v: Int): ByteArray {
-            var x = v
-            val b = ArrayList<Int>()
-            b.add(x and 0x7F); x = x ushr 7
-            while (x > 0) { b.add((x and 0x7F) or 0x80); x = x ushr 7 }
-            return b.reversed().map { it.toByte() }.toByteArray()
-        }
-        fun cstr(s: String) = s.toByteArray(Charsets.UTF_8) + byteArrayOf(0)
-        fun part(contentType: ByteArray, location: String, cid: String, data: ByteArray): ByteArray {
-            val headers = ByteArrayOutputStream().apply {
-                write(contentType)
-                write(0x8E); write(cstr(location))          // Content-Location
-                write(0xC0); write(0x22); write(cstr("<$cid>")) // Content-ID
-            }.toByteArray()
-            return uintvar(headers.size) + uintvar(data.size) + headers + data
-        }
-        val out = ByteArrayOutputStream()
-        out.write(0x8C); out.write(0x80)                       // Message-Type: m-send-req
-        out.write(0x98); out.write(cstr("T" + java.lang.Long.toHexString(System.nanoTime()))) // Transaction-Id
-        out.write(0x8D); out.write(0x92)                       // MMS-Version 1.2
-        out.write(0x89); out.write(0x01); out.write(0x81)      // From: filled in by carrier
-        out.write(0x97); out.write(cstr("$to/TYPE=PLMN"))      // To
-        out.write(0x84); out.write(0xA3)                       // Content-Type: multipart/mixed
-        out.write(uintvar(2))
-        out.write(part(byteArrayOf(0x9E.toByte()), "flyer.jpg", "flyer", jpeg)) // image/jpeg
-        out.write(part(byteArrayOf(0x03, 0x83.toByte(), 0x81.toByte(), 0xEA.toByte()), // text/plain; charset=utf-8
-            "text.txt", "text", text.toByteArray(Charsets.UTF_8)))
-        return out.toByteArray()
     }
 
     inner class Bridge {
@@ -252,6 +195,7 @@ class MainActivity : ComponentActivity() {
             }
 
         @JavascriptInterface fun requestPermission(id: String, name: String) {
+            if (permissionsFor(name).isEmpty()) { callJs(id, JSONObject().put("granted", true)); return }
             runOnUiThread {
                 permissionCallbackId = id
                 permissionLauncher.launch(permissionsFor(name))
@@ -313,37 +257,28 @@ class MainActivity : ComponentActivity() {
             return arr.toString()
         }
 
-        /** Sends one private text from the phone's own number. Calls back {ok, error}. */
-        @JavascriptInterface fun sendSms(id: String, number: String, text: String) {
-            try {
-                val sms = smsManager()
-                val sent = sentIntent(id, { "Carrier error $it" })
-                val parts = sms.divideMessage(text)
-                val sentList = ArrayList<PendingIntent?>(parts.size)
-                for (i in parts.indices) sentList.add(if (i == parts.size - 1) sent else null)
-                sms.sendMultipartTextMessage(number, null, parts, sentList, null)
-            } catch (e: Exception) {
-                callJs(id, JSONObject().put("ok", false).put("error", e.message ?: "Could not send"))
-            }
+        /** Hands a whole send to the background service. job = {jobId, image?, items:[{rid, number, text}]} */
+        @JavascriptInterface fun startSendJob(json: String): Boolean = try {
+            val job = JSONObject(json)
+            val items = job.getJSONArray("items")
+            for (i in 0 until items.length()) items.getJSONObject(i).put("status", "waiting").put("error", "")
+            job.put("running", true)
+            SendService.writeJob(this@MainActivity, job)
+            SendService.start(this@MainActivity)
+            true
+        } catch (e: Exception) {
+            toastJs("Couldn't start sending: ${e.message}")
+            false
         }
 
-        /** Sends one private picture text (flyer + message). Calls back {ok, error}. */
-        @JavascriptInterface fun sendMms(id: String, number: String, text: String, imageDataUrl: String) {
-            try {
-                val jpeg = Base64.decode(imageDataUrl.substringAfter(","), Base64.DEFAULT)
-                val dir = File(cacheDir, "mms").apply { mkdirs() }
-                val file = File(dir, "send_${id.hashCode()}.pdu")
-                file.writeBytes(buildMms(number, text, jpeg))
-                val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.files", file)
-                for (pkg in listOf("com.android.phone", "com.android.mms.service")) {
-                    try { grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
-                }
-                val sent = sentIntent(id, { mmsError(it) }) { file.delete() }
-                smsManager().sendMultimediaMessage(this@MainActivity, uri, null, null, sent)
-            } catch (e: Exception) {
-                callJs(id, JSONObject().put("ok", false).put("error", e.message ?: "Could not send picture text"))
-            }
+        /** The current/last background send, without the image (to keep it small). */
+        @JavascriptInterface fun getSendJob(): String {
+            val job = SendService.readJob(this@MainActivity) ?: return ""
+            job.remove("image")
+            return job.toString()
         }
+
+        @JavascriptInterface fun stopSendJob() { SendService.stopRequested = true }
 
         /** Opens the Messages (or email) app with one person, the text and the flyer image filled in. */
         @JavascriptInterface fun shareTo(channel: String, to: String, subject: String, text: String, imageDataUrl: String) {
