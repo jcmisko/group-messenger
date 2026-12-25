@@ -360,7 +360,7 @@ views.send = function () {
     <div class="card">
       <h3>Preview</h3>
       <div class="preview" id="preview"></div>
-      ${d.flyer ? `<p class="muted">+ flyer image attached</p>` : ""}
+      ${d.flyer ? `<img class="flyer-thumb" src="${d.flyer}" alt="Flyer that will be sent">` : ""}
     </div>
 
     <button class="btn block" id="start" ${reachable.length && d.body.trim() ? "" : "disabled"}>
@@ -488,7 +488,8 @@ function renderSession() {
   const v = $("#view");
   v.innerHTML = `
     <div class="card">
-      <div class="row"><h3 class="grow" style="margin:0">Sending ${entry.channel === "sms" ? "texts" : "emails"}: ${esc(entry.groupNames.join(", "))}</h3></div>
+      <div class="row"><h3 class="grow" style="margin:0">Sending ${entry.channel === "sms" ? "texts" : "emails"}: ${esc(entry.groupNames.join(", "))}</h3>
+        ${flyer ? `<img src="${flyer}" alt="Flyer being sent" style="width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line)">` : ""}</div>
       <div class="progress"><div style="width:${total ? done / total * 100 : 0}%"></div></div>
       <p class="muted" style="margin:0">${done} of ${total} sent.${autoSending ? " Sending in the background. You can turn off the screen or use other apps. Watch progress in your notifications." : canAuto
         ? ` Tap the green button at the bottom to send everyone their own private ${flyer ? "picture text" : "text"}, all at once. They'll show in your Messages app too.`
@@ -547,7 +548,7 @@ function renderSession() {
   if (autoSending) v.querySelectorAll("#finish,#cancel").forEach(b => b.disabled = true);
   $("#finish").onclick = () => {
     S.session = null;
-    if (done === total) S.draft = null;
+    S.draft = null; // next message starts clean, so an old flyer can't tag along
     save(); toast(`Saved to history: ${done} of ${total} sent`); go("history");
   };
   $("#cancel").onclick = () => {
@@ -987,9 +988,12 @@ async function takeShared() {
   if (!NATIVE) return;
   let inc = null; try { inc = JSON.parse(NATIVE.takeIncoming() || "null"); } catch {}
   if (!inc) return;
+  const keepGroups = S.draft ? S.draft.groupIds : [];
+  S.draft = null;
   const d = draft();
+  d.groupIds = keepGroups;
   if (inc.text) d.body = inc.text;
-  if (inc.subject && !d.subject) d.subject = inc.subject;
+  if (inc.subject) d.subject = inc.subject;
   if (inc.image) { try { d.flyer = await shrinkImage(await dataUrlToFile(inc.image, "shared")); } catch {} }
   save(); ck = null; document.querySelector(".picker")?.remove();
   go("send");

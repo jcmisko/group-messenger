@@ -181,6 +181,8 @@ class MainActivity : ComponentActivity() {
 
     private fun writeShared(name: String, bytes: ByteArray): Uri {
         val dir = File(cacheDir, "shared").apply { mkdirs() }
+        // Old shared files are no longer needed (keep the last hour, in case one is still opening)
+        dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 3600_000) it.delete() }
         val f = File(dir, name)
         f.writeBytes(bytes)
         return FileProvider.getUriForFile(this, "$packageName.files", f)
@@ -287,7 +289,7 @@ class MainActivity : ComponentActivity() {
                     val intent = Intent(Intent.ACTION_SEND).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     if (imageDataUrl.isNotEmpty()) {
                         val bytes = Base64.decode(imageDataUrl.substringAfter(","), Base64.DEFAULT)
-                        val uri = writeShared("flyer.jpg", bytes)
+                        val uri = writeShared("flyer_${System.currentTimeMillis()}.jpg", bytes)
                         intent.type = "image/jpeg"
                         intent.putExtra(Intent.EXTRA_STREAM, uri)
                         intent.clipData = ClipData.newRawUri("flyer", uri)
